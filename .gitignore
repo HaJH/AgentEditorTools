@@ -1,6 +1,7 @@
 # Build artifacts
 Binaries/
 Intermediate/
+__pycache__/
 
 # IDE
 .idea/
