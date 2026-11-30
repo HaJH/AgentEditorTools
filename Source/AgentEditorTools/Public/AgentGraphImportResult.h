@@ -20,7 +20,8 @@ enum class EAgentGraphImportDiagnosticKind : uint8
 	NoRoot,
 	CompileError,
 	SaveFailed,
-	MissingEntries
+	MissingEntries,
+	ReleasedFromRoot
 };
 
 USTRUCT(BlueprintType)

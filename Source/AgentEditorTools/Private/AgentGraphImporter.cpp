@@ -9,6 +9,7 @@
 #include "EdGraphUtilities.h"
 #include "Internationalization/Text.h"
 #include "Kismet2/BlueprintEditorUtils.h"
+#include "Logging/LogMacros.h"
 #include "MaterialEditingLibrary.h"
 #include "MaterialGraph/MaterialGraph.h"
 #include "MaterialGraph/MaterialGraphNode.h"
@@ -31,6 +32,8 @@
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectHash.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogAgentGraphImporter, Log, All);
 
 namespace AgentGraphImporterLocal
 {
@@ -60,6 +63,8 @@ static constexpr TCHAR ShadingModelPinNameSeparator[] = TEXT(" or ");
 static constexpr TCHAR UnmatchedFunctionInputFormat[] = TEXT("The replaced function had an input named '{0}' that the imported text does not have; function calls lose that input's connection");
 static constexpr TCHAR UnmatchedFunctionOutputFormat[] = TEXT("The replaced function had an output named '{0}' that the imported text does not have; function calls lose that output's connections");
 static constexpr TCHAR MissingEntriesFormat[] = TEXT("%s listed %d expressions and %d comments that no longer exist; they were dropped before the import");
+static constexpr TCHAR ReleasedFromRootFormat[] = TEXT("%s held %d expressions and %d comments in the root set; they were removed from the root set and deleted with the rest");
+static constexpr TCHAR ImportStartFormat[] = TEXT("Importing graph into %s (bReplace=%s)");
 
 struct FShadingModelPinName
 {
@@ -125,6 +130,7 @@ static bool IsErrorKind(EAgentGraphImportDiagnosticKind Kind)
 	case EAgentGraphImportDiagnosticKind::NoRoot:
 	case EAgentGraphImportDiagnosticKind::CompileError:
 	case EAgentGraphImportDiagnosticKind::MissingEntries:
+	case EAgentGraphImportDiagnosticKind::ReleasedFromRoot:
 		return false;
 	default:
 		return true;
@@ -251,36 +257,68 @@ static void DropMissingEntries(FMaterialExpressionCollection& Collection, FAgent
 	}
 }
 
-template <typename OwnerType>
-static void RemoveAllComments(OwnerType& Owner)
+static bool ReleaseFromRoot(UObject& Object)
 {
+	if (!Object.IsRooted())
+	{
+		return false;
+	}
+	Object.RemoveFromRoot();
+	return true;
+}
+
+template <typename OwnerType>
+static int32 RemoveAllComments(OwnerType& Owner)
+{
+	int32 ReleasedComments = 0;
 	const TArray<TObjectPtr<UMaterialExpressionComment>> Comments(Owner.GetEditorComments());
 	for (UMaterialExpressionComment* Comment : Comments)
 	{
+		if (ReleaseFromRoot(*Comment))
+		{
+			++ReleasedComments;
+		}
 		Owner.GetExpressionCollection().RemoveComment(Comment);
 		Comment->MarkAsGarbage();
 	}
+	return ReleasedComments;
 }
 
-static void DeleteAllExpressions(UMaterial* Material, UMaterialFunction* Function)
+template <typename OwnerType, typename DeleteFunctionType>
+static int32 DeleteOwnedExpressions(OwnerType& Owner, DeleteFunctionType DeleteExpression)
 {
-	if (Material)
-	{
-		const TArray<TObjectPtr<UMaterialExpression>> Expressions(Material->GetExpressions());
-		for (UMaterialExpression* Expression : Expressions)
-		{
-			UMaterialEditingLibrary::DeleteMaterialExpression(Material, Expression);
-		}
-		RemoveAllComments(*Material);
-		return;
-	}
-
-	const TArray<TObjectPtr<UMaterialExpression>> Expressions(Function->GetExpressions());
+	int32 ReleasedExpressions = 0;
+	const TArray<TObjectPtr<UMaterialExpression>> Expressions(Owner.GetExpressions());
 	for (UMaterialExpression* Expression : Expressions)
 	{
-		UMaterialEditingLibrary::DeleteMaterialExpressionInFunction(Function, Expression);
+		if (ReleaseFromRoot(*Expression))
+		{
+			++ReleasedExpressions;
+		}
+		DeleteExpression(&Owner, Expression);
 	}
-	RemoveAllComments(*Function);
+	return ReleasedExpressions;
+}
+
+static void DeleteAllExpressions(UMaterial* Material, UMaterialFunction* Function, FAgentGraphImportResult& Result)
+{
+	int32 ReleasedExpressions = 0;
+	int32 ReleasedComments = 0;
+	if (Material)
+	{
+		ReleasedExpressions = DeleteOwnedExpressions(*Material, &UMaterialEditingLibrary::DeleteMaterialExpression);
+		ReleasedComments = RemoveAllComments(*Material);
+	}
+	else
+	{
+		ReleasedExpressions = DeleteOwnedExpressions(*Function, &UMaterialEditingLibrary::DeleteMaterialExpressionInFunction);
+		ReleasedComments = RemoveAllComments(*Function);
+	}
+
+	if (ReleasedExpressions != 0 || ReleasedComments != 0)
+	{
+		AddDiagnostic(Result, EAgentGraphImportDiagnosticKind::ReleasedFromRoot, FString::Printf(ReleasedFromRootFormat, *Result.Asset, ReleasedExpressions, ReleasedComments));
+	}
 }
 
 struct FFunctionIOIds
@@ -649,6 +687,8 @@ FAgentGraphImportResult FAgentGraphImporter::Import(UObject* Asset, const FStrin
 {
 	using namespace AgentGraphImporterLocal;
 
+	UE_LOG(LogAgentGraphImporter, Log, ImportStartFormat, *GetPathNameSafe(Asset), *LexToString(bReplace));
+
 	FAgentGraphImportResult Result;
 	if (!Asset)
 	{
@@ -695,7 +735,7 @@ FAgentGraphImportResult FAgentGraphImporter::Import(UObject* Asset, const FStrin
 
 	if (bReplace)
 	{
-		DeleteAllExpressions(Material, Function);
+		DeleteAllExpressions(Material, Function, Result);
 	}
 
 	TStrongObjectPtr<UMaterial> FunctionEditMaterial;

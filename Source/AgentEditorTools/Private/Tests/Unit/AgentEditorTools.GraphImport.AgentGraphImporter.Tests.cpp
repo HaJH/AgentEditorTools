@@ -5,6 +5,7 @@
 #include "AgentGraphImporter.h"
 #include "AgentGraphImportResult.h"
 #include "Algo/AllOf.h"
+#include "Algo/Count.h"
 #include "CQTest.h"
 #include "Engine/EngineTypes.h"
 #include "HAL/FileManager.h"
@@ -13,6 +14,7 @@
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpression.h"
+#include "Materials/MaterialExpressionComment.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionFunctionInput.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
@@ -229,6 +231,64 @@ static bool HoldsExactlyExpressionsNamed(const UMaterialFunction& Function, cons
 	});
 }
 
+static int32 CountDiagnostics(const FAgentGraphImportResult& Result, EAgentGraphImportDiagnosticKind Kind)
+{
+	return Algo::CountIf(Result.Diagnostics, [Kind](const FAgentGraphImportDiagnostic& Diagnostic)
+	{
+		return Diagnostic.Kind == Kind;
+	});
+}
+
+static const FAgentGraphImportDiagnostic* FindDiagnostic(const FAgentGraphImportResult& Result, EAgentGraphImportDiagnosticKind Kind)
+{
+	return Result.Diagnostics.FindByPredicate([Kind](const FAgentGraphImportDiagnostic& Diagnostic)
+	{
+		return Diagnostic.Kind == Kind;
+	});
+}
+
+static bool WasReleasedAndDeleted(const UObject& Object)
+{
+	return !Object.IsRooted() && !IsValid(&Object);
+}
+
+template <typename OwnerType>
+static UMaterialExpressionComment* AddComment(OwnerType& Owner)
+{
+	UMaterialExpressionComment* Comment = NewObject<UMaterialExpressionComment>(&Owner, NAME_None, RF_Transactional);
+	Owner.GetExpressionCollection().AddComment(Comment);
+	return Comment;
+}
+
+struct FRootSetGuard
+{
+	TArray<UObject*> Objects;
+
+	FRootSetGuard() = default;
+
+	~FRootSetGuard()
+	{
+		for (UObject* Object : Objects)
+		{
+			if (Object->IsRooted())
+			{
+				Object->RemoveFromRoot();
+			}
+		}
+	}
+
+	void AddToRoot(UObject& Object)
+	{
+		Object.AddToRoot();
+		Objects.Add(&Object);
+	}
+
+	FRootSetGuard(const FRootSetGuard&) = delete;
+	FRootSetGuard& operator=(const FRootSetGuard&) = delete;
+	FRootSetGuard(FRootSetGuard&&) = delete;
+	FRootSetGuard& operator=(FRootSetGuard&&) = delete;
+};
+
 static FString PackageFilename(const FString& PackageName)
 {
 	return FPackageName::LongPackageNameToFilename(PackageName, FPackageName::GetAssetPackageExtension());
@@ -405,6 +465,84 @@ TEST_CLASS(AgentGraphImporter, "AgentEditorTools.Unit.GraphImport")
 		ASSERT_THAT(IsTrue(Result.bSucceeded));
 		ASSERT_THAT(IsFalse(Material->GetExpressions().Contains(Existing)));
 		ASSERT_THAT(AreEqual(2, Material->GetExpressions().Num()));
+	}
+
+	TEST_METHOD(ReplaceReleasesRootedExpressionsFromMaterial)
+	{
+		FRootSetGuard RootSet;
+		UMaterialExpression* Rooted = UMaterialEditingLibrary::CreateMaterialExpression(Material.Get(), UMaterialExpressionConstant::StaticClass());
+		UMaterialExpression* Unrooted = UMaterialEditingLibrary::CreateMaterialExpression(Material.Get(), UMaterialExpressionConstant::StaticClass());
+		RootSet.AddToRoot(*Rooted);
+
+		const FAgentGraphImportResult Result = FAgentGraphImporter::Import(Material.Get(), ConstantMultiplyNodes() + RootLinkedToMultiply(BaseColorPinName()), true, false);
+
+		ASSERT_THAT(IsTrue(Result.bSucceeded));
+		ASSERT_THAT(AreEqual(1, CountDiagnostics(Result, EAgentGraphImportDiagnosticKind::ReleasedFromRoot)));
+		ASSERT_THAT(IsTrue(FindDiagnostic(Result, EAgentGraphImportDiagnosticKind::ReleasedFromRoot)->Detail.Contains(Result.Asset)));
+		ASSERT_THAT(AreEqual(2, Material->GetExpressions().Num()));
+		ASSERT_THAT(IsFalse(Material->GetExpressions().Contains(Rooted)));
+		ASSERT_THAT(IsFalse(Material->GetExpressions().Contains(Unrooted)));
+		ASSERT_THAT(IsTrue(WasReleasedAndDeleted(*Rooted)));
+		ASSERT_THAT(IsTrue(WasReleasedAndDeleted(*Unrooted)));
+	}
+
+	TEST_METHOD(ReplaceReleasesRootedExpressionsFromFunction)
+	{
+		FRootSetGuard RootSet;
+		UMaterialExpression* First = UMaterialEditingLibrary::CreateMaterialExpressionInFunction(Function.Get(), UMaterialExpressionConstant::StaticClass());
+		UMaterialExpression* Second = UMaterialEditingLibrary::CreateMaterialExpressionInFunction(Function.Get(), UMaterialExpressionConstant::StaticClass());
+		RootSet.AddToRoot(*First);
+		RootSet.AddToRoot(*Second);
+
+		const FAgentGraphImportResult Result = FAgentGraphImporter::Import(Function.Get(), FunctionInputOutputNodes(), true, false);
+
+		ASSERT_THAT(IsTrue(Result.bSucceeded));
+		ASSERT_THAT(AreEqual(1, CountDiagnostics(Result, EAgentGraphImportDiagnosticKind::ReleasedFromRoot)));
+		ASSERT_THAT(IsTrue(FindDiagnostic(Result, EAgentGraphImportDiagnosticKind::ReleasedFromRoot)->Detail.Contains(Result.Asset)));
+		ASSERT_THAT(IsTrue(HoldsExactlyExpressionsNamed(*Function, Result.CreatedExpressions)));
+		ASSERT_THAT(IsTrue(WasReleasedAndDeleted(*First)));
+		ASSERT_THAT(IsTrue(WasReleasedAndDeleted(*Second)));
+	}
+
+	TEST_METHOD(ReplaceReleasesRootedCommentsFromMaterial)
+	{
+		FRootSetGuard RootSet;
+		UMaterialExpressionComment* Comment = AddComment(*Material);
+		RootSet.AddToRoot(*Comment);
+
+		const FAgentGraphImportResult Result = FAgentGraphImporter::Import(Material.Get(), ConstantMultiplyNodes() + RootLinkedToMultiply(BaseColorPinName()), true, false);
+
+		ASSERT_THAT(IsTrue(Result.bSucceeded));
+		ASSERT_THAT(AreEqual(1, CountDiagnostics(Result, EAgentGraphImportDiagnosticKind::ReleasedFromRoot)));
+		ASSERT_THAT(IsTrue(Material->GetEditorComments().IsEmpty()));
+		ASSERT_THAT(AreEqual(2, Material->GetExpressions().Num()));
+		ASSERT_THAT(IsTrue(WasReleasedAndDeleted(*Comment)));
+	}
+
+	TEST_METHOD(ReplaceReleasesRootedCommentsFromFunction)
+	{
+		FRootSetGuard RootSet;
+		UMaterialExpressionComment* Comment = AddComment(*Function);
+		RootSet.AddToRoot(*Comment);
+
+		const FAgentGraphImportResult Result = FAgentGraphImporter::Import(Function.Get(), FunctionInputOutputNodes(), true, false);
+
+		ASSERT_THAT(IsTrue(Result.bSucceeded));
+		ASSERT_THAT(AreEqual(1, CountDiagnostics(Result, EAgentGraphImportDiagnosticKind::ReleasedFromRoot)));
+		ASSERT_THAT(IsTrue(Function->GetEditorComments().IsEmpty()));
+		ASSERT_THAT(IsTrue(HoldsExactlyExpressionsNamed(*Function, Result.CreatedExpressions)));
+		ASSERT_THAT(IsTrue(WasReleasedAndDeleted(*Comment)));
+	}
+
+	TEST_METHOD(ReplaceWithoutRootedEntriesReportsNoRelease)
+	{
+		UMaterialEditingLibrary::CreateMaterialExpression(Material.Get(), UMaterialExpressionConstant::StaticClass());
+		AddComment(*Material);
+
+		const FAgentGraphImportResult Result = FAgentGraphImporter::Import(Material.Get(), ConstantMultiplyNodes() + RootLinkedToMultiply(BaseColorPinName()), true, false);
+
+		ASSERT_THAT(IsTrue(Result.bSucceeded));
+		ASSERT_THAT(IsFalse(AgentGraphImportT3D::HasDiagnostic(Result, EAgentGraphImportDiagnosticKind::ReleasedFromRoot)));
 	}
 
 	TEST_METHOD(AppendKeepsExistingExpressions)
