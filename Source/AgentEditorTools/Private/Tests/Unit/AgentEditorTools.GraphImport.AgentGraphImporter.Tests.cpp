@@ -68,6 +68,7 @@ static constexpr TCHAR OtherSourceInputName[] = TEXT("Opacity");
 static constexpr TCHAR LocalizedSuffixedInputName[] = TEXT("Brechung");
 static constexpr TCHAR SourceSuffixedInputName[] = TEXT("Refraction");
 static constexpr TCHAR PinNameSuffix[] = TEXT(" (IOR)");
+static constexpr TCHAR OtherPinNameSuffix[] = TEXT(" (2D Offset)");
 static constexpr TCHAR EnglishCulture[] = TEXT("en");
 static constexpr TCHAR KoreanCulture[] = TEXT("ko");
 static constexpr TCHAR ShadingModelsPropertyName[] = TEXT("ShadingModels");
@@ -396,7 +397,48 @@ TEST_CLASS(AgentGraphImporter, "AgentEditorTools.Unit.GraphImport")
 		const FString RequestedPinName = FString(SourceSuffixedInputName) + PinNameSuffix;
 
 		ASSERT_THAT(IsTrue(FAgentGraphImporter::MatchesRootPinSourceName(FName(*RequestedPinName), ActualPinName, LocalizedSuffixedInputName, SourceSuffixedInputName)));
-		ASSERT_THAT(IsFalse(FAgentGraphImporter::MatchesRootPinSourceName(SourceSuffixedInputName, ActualPinName, LocalizedSuffixedInputName, SourceSuffixedInputName)));
+	}
+
+	TEST_METHOD(SourceNameWithOtherSuffixDoesNotMatchSuffixedRootPin)
+	{
+		const FString ActualPinName = FString(LocalizedSuffixedInputName) + PinNameSuffix;
+		const FString RequestedPinName = FString(SourceSuffixedInputName) + OtherPinNameSuffix;
+
+		ASSERT_THAT(IsFalse(FAgentGraphImporter::MatchesRootPinSourceName(FName(*RequestedPinName), ActualPinName, LocalizedSuffixedInputName, SourceSuffixedInputName)));
+	}
+
+	TEST_METHOD(SourceNameWithoutSuffixMatchesLocalizedSuffixedRootPin)
+	{
+		const FString ActualPinName = FString(LocalizedSuffixedInputName) + PinNameSuffix;
+
+		ASSERT_THAT(IsTrue(FAgentGraphImporter::MatchesRootPinSourceName(SourceSuffixedInputName, ActualPinName, LocalizedSuffixedInputName, SourceSuffixedInputName)));
+	}
+
+	TEST_METHOD(SourceNameWithoutSuffixMatchesEnglishSuffixedRootPin)
+	{
+		const FString ActualPinName = FString(SourceSuffixedInputName) + OtherPinNameSuffix;
+
+		ASSERT_THAT(IsTrue(FAgentGraphImporter::MatchesRootPinSourceName(SourceSuffixedInputName, ActualPinName, SourceSuffixedInputName, SourceSuffixedInputName)));
+	}
+
+	TEST_METHOD(OtherSourceNameDoesNotMatchSuffixedRootPin)
+	{
+		const FString ActualPinName = FString(LocalizedSuffixedInputName) + PinNameSuffix;
+
+		ASSERT_THAT(IsFalse(FAgentGraphImporter::MatchesRootPinSourceName(OtherSourceInputName, ActualPinName, LocalizedSuffixedInputName, SourceSuffixedInputName)));
+	}
+
+	TEST_METHOD(RootPinNameWithoutRefractionModeSuffixFeedsRefraction)
+	{
+		Material->RefractionMethod = RM_2DOffset;
+
+		const FAgentGraphImportResult Result = FAgentGraphImporter::Import(Material.Get(), ConstantMultiplyNodes() + RootLinkedToMultiply(SourceSuffixedInputName), false, false);
+
+		ASSERT_THAT(IsTrue(Result.bSucceeded));
+		ASSERT_THAT(IsFalse(AgentGraphImportT3D::HasDiagnostic(Result, EAgentGraphImportDiagnosticKind::UnmatchedRootPin)));
+		UMaterialExpressionMultiply* Multiply = FindExpression<UMaterialExpressionMultiply>(*Material);
+		ASSERT_THAT(IsNotNull(Multiply));
+		ASSERT_THAT(IsTrue(Material->GetEditorOnlyData()->Refraction.Expression == Multiply));
 	}
 
 	TEST_METHOD(EnglishRootInputNamesMatchEngineEnglishNames)

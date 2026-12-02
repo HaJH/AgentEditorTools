@@ -633,6 +633,10 @@ bool FAgentGraphImporter::MatchesRootPinSourceName(FName RequestedPinName, const
 	{
 		return false;
 	}
+	if (!InputSourceName.IsEmpty() && FName(*InputSourceName) == RequestedPinName)
+	{
+		return true;
+	}
 	const FString SourcePinName = InputSourceName + ActualPinName.RightChop(InputDisplayName.Len());
 	return !SourcePinName.IsEmpty() && FName(*SourcePinName) == RequestedPinName;
 }
