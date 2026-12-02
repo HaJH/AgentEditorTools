@@ -144,7 +144,7 @@ static void ParseScalars(const FJsonObject& Json, const FString& Where, FAgentWi
 	{
 		TArray<FAgentWidgetAnimationKey> Keys;
 		ParseKeys(*Entry.Value, FString::Printf(MemberWhereFormat, *Where, ScalarsKey, *Entry.Key), Keys, OutDiagnostics);
-		OutTrack.Channels.Add(ScalarChannel(Entry.Key), MoveTemp(Keys));
+		OutTrack.Channels.Add(ScalarChannel(FString(*Entry.Key)), MoveTemp(Keys));
 	}
 }
 
@@ -165,7 +165,7 @@ static void ParseColors(const FJsonObject& Json, const FString& Where, FAgentWid
 			AddInvalidState(OutDiagnostics, FString::Printf(ColorNotObjectFormat, *ColorWhere));
 			continue;
 		}
-		ParseChannels(*Entry.Value->AsObject(), ColorWhere, ColorChannelNames, ColorChannelPrefix(Entry.Key), OutTrack, OutDiagnostics);
+		ParseChannels(*Entry.Value->AsObject(), ColorWhere, ColorChannelNames, ColorChannelPrefix(FString(*Entry.Key)), OutTrack, OutDiagnostics);
 	}
 }
 

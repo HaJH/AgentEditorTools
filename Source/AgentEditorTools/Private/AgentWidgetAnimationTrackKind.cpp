@@ -108,8 +108,9 @@ static constexpr TCHAR PostExtrapolationFormat[] = TEXT("post-infinity extrapola
 static constexpr TCHAR TangentWeightFormat[] = TEXT("the key at tick %d has weighted tangents");
 static constexpr TCHAR InterpModeFormat[] = TEXT("the key at tick %d has interpolation %s");
 static constexpr TCHAR BlendTypeFormat[] = TEXT("blend type is %s, not %s");
-static constexpr TCHAR EaseInFormat[] = TEXT("ease in is %d ticks with %s, not %d ticks with %s");
-static constexpr TCHAR EaseOutFormat[] = TEXT("ease out is %d ticks with %s, not %d ticks with %s");
+static constexpr TCHAR EasingFormat[] = TEXT("%s is %d ticks with %s, not %d ticks with %s");
+static constexpr TCHAR EaseInName[] = TEXT("ease in");
+static constexpr TCHAR EaseOutName[] = TEXT("ease out");
 static constexpr TCHAR CompletionModeFormat[] = TEXT("completion mode is %s, not %s");
 static constexpr TCHAR TrackValueFormat[] = TEXT("%s / %s (%s): %s");
 static constexpr TCHAR PlaybackStartFormat[] = TEXT("%s: the playback range starts at %g s, not 0");
@@ -308,12 +309,12 @@ static FString EasingName(const UClass* EasingFunctionClass)
 	return EasingFunctionClass ? EasingFunctionClass->GetName() : FString(NoEasingFunctionName);
 }
 
-static void CompareEasing(int32 Duration, const UClass* FunctionClass, int32 ReferenceDuration, const UClass* ReferenceClass, const TCHAR* Format, TArray<FString>& OutDifferences)
+static void CompareEasing(int32 Duration, const UClass* FunctionClass, int32 ReferenceDuration, const UClass* ReferenceClass, const TCHAR* EdgeName, TArray<FString>& OutDifferences)
 {
 	const bool bClassMatters = Duration > 0 || ReferenceDuration > 0;
 	if (Duration != ReferenceDuration || (bClassMatters && FunctionClass != ReferenceClass))
 	{
-		OutDifferences.Add(FString::Printf(Format, Duration, *EasingName(FunctionClass), ReferenceDuration, *EasingName(ReferenceClass)));
+		OutDifferences.Add(FString::Printf(EasingFormat, EdgeName, Duration, *EasingName(FunctionClass), ReferenceDuration, *EasingName(ReferenceClass)));
 	}
 }
 
@@ -328,8 +329,8 @@ static TArray<FString> FindUnsupportedSectionValues(const UMovieSceneTrack& Trac
 	{
 		Differences.Add(FString::Printf(BlendTypeFormat, *BlendTypeName(Section.GetBlendType()), *BlendTypeName(Reference->GetBlendType())));
 	}
-	CompareEasing(Section.Easing.GetEaseInDuration(), EasingClass(Section.Easing.EaseIn), Reference->Easing.GetEaseInDuration(), EasingClass(Reference->Easing.EaseIn), EaseInFormat, Differences);
-	CompareEasing(Section.Easing.GetEaseOutDuration(), EasingClass(Section.Easing.EaseOut), Reference->Easing.GetEaseOutDuration(), EasingClass(Reference->Easing.EaseOut), EaseOutFormat, Differences);
+	CompareEasing(Section.Easing.GetEaseInDuration(), EasingClass(Section.Easing.EaseIn), Reference->Easing.GetEaseInDuration(), EasingClass(Reference->Easing.EaseIn), EaseInName, Differences);
+	CompareEasing(Section.Easing.GetEaseOutDuration(), EasingClass(Section.Easing.EaseOut), Reference->Easing.GetEaseOutDuration(), EasingClass(Reference->Easing.EaseOut), EaseOutName, Differences);
 	if (Section.GetCompletionMode() != Reference->GetCompletionMode())
 	{
 		Differences.Add(FString::Printf(CompletionModeFormat, *EnumName(Section.GetCompletionMode()), *EnumName(Reference->GetCompletionMode())));
