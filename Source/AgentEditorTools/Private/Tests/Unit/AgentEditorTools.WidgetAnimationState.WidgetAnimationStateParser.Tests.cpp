@@ -103,6 +103,7 @@ static constexpr double LeaveTangent = 2.0;
 static constexpr double RangeStart = 0.1;
 static constexpr double RangeEnd = 0.3;
 static constexpr double ColorRangeStart = 0.05;
+static constexpr double Tolerance = UE_KINDA_SMALL_NUMBER;
 
 static bool HasOnlyInvalidState(const TArray<FAgentWidgetAnimationStateDiagnostic>& Diagnostics)
 {
@@ -129,23 +130,23 @@ TEST_CLASS(WidgetAnimationStateParser, "AgentEditorTools.Unit.WidgetAnimationSta
 		ASSERT_THAT(IsTrue(FAgentWidgetAnimationState::ParseJson(ValidState, State, Diagnostics)));
 		ASSERT_THAT(IsTrue(Diagnostics.IsEmpty()));
 		ASSERT_THAT(IsTrue(State.bCreate));
-		ASSERT_THAT(IsNear(DisplayRate, State.DisplayRate, KINDA_SMALL_NUMBER));
-		ASSERT_THAT(IsNear(Length, State.Length, KINDA_SMALL_NUMBER));
+		ASSERT_THAT(IsNear(DisplayRate, State.DisplayRate, Tolerance));
+		ASSERT_THAT(IsNear(Length, State.Length, Tolerance));
 		ASSERT_THAT(AreEqual(TrackCount, State.Tracks.Num()));
 
 		const TArray<FAgentWidgetAnimationKey>& OpacityKeys = State.Tracks[0].Channels.FindChecked(KeysChannel);
 		ASSERT_THAT(AreEqual(2, OpacityKeys.Num()));
 		ASSERT_THAT(IsTrue(OpacityKeys[0].TangentMode == EAgentWidgetAnimationTangentMode::User));
-		ASSERT_THAT(IsNear(ArriveTangent, OpacityKeys[0].ArriveTangent, KINDA_SMALL_NUMBER));
-		ASSERT_THAT(IsNear(LeaveTangent, OpacityKeys[0].LeaveTangent, KINDA_SMALL_NUMBER));
+		ASSERT_THAT(IsNear(ArriveTangent, OpacityKeys[0].ArriveTangent, Tolerance));
+		ASSERT_THAT(IsNear(LeaveTangent, OpacityKeys[0].LeaveTangent, Tolerance));
 		ASSERT_THAT(IsTrue(OpacityKeys[1].Interp == EAgentWidgetAnimationInterp::Cubic));
 		ASSERT_THAT(IsTrue(OpacityKeys[1].TangentMode == EAgentWidgetAnimationTangentMode::Auto));
-		ASSERT_THAT(IsNear(SecondKeyTime, OpacityKeys[1].Time, KINDA_SMALL_NUMBER));
+		ASSERT_THAT(IsNear(SecondKeyTime, OpacityKeys[1].Time, Tolerance));
 
 		const FAgentWidgetAnimationTrackState& Transform = State.Tracks[1];
 		ASSERT_THAT(IsTrue(Transform.Range.IsSet()));
-		ASSERT_THAT(IsNear(RangeStart, *Transform.Range->Start, KINDA_SMALL_NUMBER));
-		ASSERT_THAT(IsNear(RangeEnd, *Transform.Range->End, KINDA_SMALL_NUMBER));
+		ASSERT_THAT(IsNear(RangeStart, *Transform.Range->Start, Tolerance));
+		ASSERT_THAT(IsNear(RangeEnd, *Transform.Range->End, Tolerance));
 		ASSERT_THAT(IsTrue(Transform.Range->bEndInclusive));
 		ASSERT_THAT(IsFalse(Transform.Range->bStartExclusive));
 		ASSERT_THAT(IsTrue(Transform.Channels.Contains(ScaleYChannel)));
@@ -153,7 +154,7 @@ TEST_CLASS(WidgetAnimationStateParser, "AgentEditorTools.Unit.WidgetAnimationSta
 
 		const FAgentWidgetAnimationTrackState& Color = State.Tracks[2];
 		ASSERT_THAT(AreEqual(FName(ColorProperty), Color.Property));
-		ASSERT_THAT(IsNear(ColorRangeStart, *Color.Range->Start, KINDA_SMALL_NUMBER));
+		ASSERT_THAT(IsNear(ColorRangeStart, *Color.Range->Start, Tolerance));
 		ASSERT_THAT(IsTrue(Color.Range->bStartExclusive));
 		ASSERT_THAT(IsFalse(Color.Range->End.IsSet()));
 		ASSERT_THAT(IsTrue(Color.Channels.FindChecked(RedChannel)[0].Interp == EAgentWidgetAnimationInterp::Constant));
