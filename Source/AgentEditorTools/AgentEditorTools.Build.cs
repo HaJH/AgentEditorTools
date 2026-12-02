@@ -21,12 +21,16 @@ public class AgentEditorTools : ModuleRules
 			"Json",
 			"JsonUtilities",
 			"MaterialEditor",
+			"MovieScene",
+			"MovieSceneTracks",
 			"Niagara",
 			"NiagaraCore",
 			"NiagaraEditor",
 			"NiagaraShader",
 			"Slate",
 			"SlateCore",
+			"UMG",
+			"UMGEditor",
 			"UnrealEd"
 		});
 

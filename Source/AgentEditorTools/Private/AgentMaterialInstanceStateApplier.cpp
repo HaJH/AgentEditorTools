@@ -4,6 +4,7 @@
 
 #include "AgentEditorAssetUtils.h"
 #include "AgentMaterialInstanceState.h"
+#include "AgentMaterialParameterNames.h"
 #include "Engine/EngineTypes.h"
 #include "Engine/Texture.h"
 #include "Factories/MaterialInstanceConstantFactoryNew.h"
@@ -114,30 +115,13 @@ static EMaterialParameterType ToParameterType(EAgentMaterialInstanceWriteKind Ki
 	return EMaterialParameterType::None;
 }
 
-static TSet<FName> CollectGlobalParameterNames(const UMaterialInterface& Source, EMaterialParameterType Type)
-{
-	TArray<FMaterialParameterInfo> ParameterInfos;
-	TArray<FGuid> ParameterIds;
-	Source.GetAllParameterInfoOfType(Type, ParameterInfos, ParameterIds);
-
-	TSet<FName> Names;
-	for (const FMaterialParameterInfo& ParameterInfo : ParameterInfos)
-	{
-		if (ParameterInfo.Association == EMaterialParameterAssociation::GlobalParameter)
-		{
-			Names.Add(ParameterInfo.Name);
-		}
-	}
-	return Names;
-}
-
 static FParameterNames CollectParameterNames(const UMaterialInterface& Source)
 {
 	FParameterNames Names;
-	Names.Switches = CollectGlobalParameterNames(Source, EMaterialParameterType::StaticSwitch);
-	Names.Scalars = CollectGlobalParameterNames(Source, EMaterialParameterType::Scalar);
-	Names.Vectors = CollectGlobalParameterNames(Source, EMaterialParameterType::Vector);
-	Names.Textures = CollectGlobalParameterNames(Source, EMaterialParameterType::Texture);
+	Names.Switches = AgentMaterialParameterNames::CollectGlobal(Source, EMaterialParameterType::StaticSwitch);
+	Names.Scalars = AgentMaterialParameterNames::CollectGlobal(Source, EMaterialParameterType::Scalar);
+	Names.Vectors = AgentMaterialParameterNames::CollectGlobal(Source, EMaterialParameterType::Vector);
+	Names.Textures = AgentMaterialParameterNames::CollectGlobal(Source, EMaterialParameterType::Texture);
 	return Names;
 }
 
