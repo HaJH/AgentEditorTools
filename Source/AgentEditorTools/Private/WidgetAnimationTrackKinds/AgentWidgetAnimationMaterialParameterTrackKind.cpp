@@ -33,6 +33,7 @@ static constexpr TCHAR MemberWhereFormat[] = TEXT("%s.%s.%s");
 static constexpr TCHAR BrushNotStringsFormat[] = TEXT("'brush' in %s must be an array of property names");
 static constexpr TCHAR EmptyBrushFormat[] = TEXT("'brush' in %s must name at least one property");
 static constexpr TCHAR ColorNotObjectFormat[] = TEXT("%s must be an object of r, g, b, a channels");
+static constexpr TCHAR NoParametersFormat[] = TEXT("%s must animate at least one parameter in 'scalars' or 'colors'");
 static constexpr TCHAR BrushMaterialNotFoundFormat[] = TEXT("%s: brush %s of %s does not resolve to a material");
 static constexpr TCHAR UnknownParameterFormat[] = TEXT("%s: %s is not a global %s parameter of %s");
 static constexpr TCHAR ScalarTypeName[] = TEXT("scalar");
@@ -197,6 +198,10 @@ public:
 		ParseBrush(Json, Where, OutTrack, OutDiagnostics);
 		ParseScalars(Json, Where, OutTrack, OutDiagnostics);
 		ParseColors(Json, Where, OutTrack, OutDiagnostics);
+		if (OutTrack.Channels.IsEmpty())
+		{
+			AgentWidgetAnimationTrackKindUtils::AddInvalidState(OutDiagnostics, FString::Printf(NoParametersFormat, *Where));
+		}
 	}
 
 	virtual void ToJson(const FAgentWidgetAnimationTrackState& Track, FJsonObject& OutJson) const override

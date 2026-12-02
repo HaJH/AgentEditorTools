@@ -103,6 +103,15 @@ TEST_CLASS(WidgetAnimationStateUnsupportedValue, "AgentEditorTools.Unit.WidgetAn
 		});
 	}
 
+	TEST_METHOD(InterpModeNoneIsUnsupportedValue)
+	{
+		ExpectRefusedAndWarned([](UWidgetAnimation& Animation)
+		{
+			FMovieSceneFloatValue& Key = OpacitySection(Animation).GetChannel().GetData().GetValues()[0];
+			Key.InterpMode = RCIM_None;
+		});
+	}
+
 	TEST_METHOD(PreInfinityExtrapolationIsUnsupportedValue)
 	{
 		ExpectRefusedAndWarned([](UWidgetAnimation& Animation)

@@ -70,6 +70,22 @@ static constexpr TCHAR TangentOnLinearKeyState[] = TEXT(R"({
 	"tracks": [ { "widget": "Text_Amount", "kind": "opacity", "keys": [ { "time": 0, "value": 1, "interp": "linear", "arriveTangent": 1 } ] } ]
 })");
 
+static constexpr TCHAR EmptyChannelsState[] = TEXT(R"({
+	"label": "", "widgetBlueprint": "/Temp/ParserTest/WBP_X.WBP_X", "animation": "Anim", "create": false, "displayRate": 30, "length": 1,
+	"tracks": [ { "widget": "Text_Amount", "kind": "renderTransform", "channels": {} } ]
+})");
+
+static constexpr TCHAR EmptyColorParameterState[] = TEXT(R"({
+	"label": "", "widgetBlueprint": "/Temp/ParserTest/WBP_X.WBP_X", "animation": "Anim", "create": false, "displayRate": 30, "length": 1,
+	"tracks": [ { "widget": "Image_Glow", "kind": "materialParameter", "brush": ["Brush"],
+		"scalars": { "Intensity": [ { "time": 0, "value": 2 } ] }, "colors": { "Tint": {} } } ]
+})");
+
+static constexpr TCHAR NoMaterialParametersState[] = TEXT(R"({
+	"label": "", "widgetBlueprint": "/Temp/ParserTest/WBP_X.WBP_X", "animation": "Anim", "create": false, "displayRate": 30, "length": 1,
+	"tracks": [ { "widget": "Image_Glow", "kind": "materialParameter", "brush": ["Brush"], "scalars": {}, "colors": {} } ]
+})");
+
 static constexpr TCHAR KeysChannel[] = TEXT("keys");
 static constexpr TCHAR ScaleXChannel[] = TEXT("scaleX");
 static constexpr TCHAR ScaleYChannel[] = TEXT("scaleY");
@@ -189,6 +205,21 @@ TEST_CLASS(WidgetAnimationStateParser, "AgentEditorTools.Unit.WidgetAnimationSta
 	TEST_METHOD(TangentOnNonCubicKeyIsInvalidState)
 	{
 		ASSERT_THAT(IsTrue(RejectsAsInvalidState(TangentOnLinearKeyState)));
+	}
+
+	TEST_METHOD(EmptyChannelsIsInvalidState)
+	{
+		ASSERT_THAT(IsTrue(RejectsAsInvalidState(EmptyChannelsState)));
+	}
+
+	TEST_METHOD(EmptyColorParameterIsInvalidState)
+	{
+		ASSERT_THAT(IsTrue(RejectsAsInvalidState(EmptyColorParameterState)));
+	}
+
+	TEST_METHOD(NoMaterialParametersIsInvalidState)
+	{
+		ASSERT_THAT(IsTrue(RejectsAsInvalidState(NoMaterialParametersState)));
 	}
 
 	TEST_METHOD(SerializedStateParsesBackToSameState)

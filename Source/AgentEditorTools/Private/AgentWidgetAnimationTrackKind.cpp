@@ -51,6 +51,7 @@ static constexpr TCHAR ChannelWhereFormat[] = TEXT("%s.%s");
 static constexpr TCHAR MissingKeyFormat[] = TEXT("%s has no '%s'");
 static constexpr TCHAR WrongTypeFormat[] = TEXT("'%s' in %s must be %s");
 static constexpr TCHAR KeysNotArrayFormat[] = TEXT("%s must be an array of keys");
+static constexpr TCHAR EmptyChannelsFormat[] = TEXT("%s must name at least one channel");
 static constexpr TCHAR KeyNotObjectFormat[] = TEXT("%s must be an object");
 static constexpr TCHAR UnknownInterpFormat[] = TEXT("%s has interp '%s', which is not one of constant, linear, cubic");
 static constexpr TCHAR UnknownTangentModeFormat[] = TEXT("%s has tangentMode '%s', which is not one of auto, smartAuto, user, break");
@@ -105,6 +106,7 @@ static constexpr TCHAR AddTrackFailedFormat[] = TEXT("Adding a %s to %s failed")
 static constexpr TCHAR PreExtrapolationFormat[] = TEXT("pre-infinity extrapolation is %s, not %s");
 static constexpr TCHAR PostExtrapolationFormat[] = TEXT("post-infinity extrapolation is %s, not %s");
 static constexpr TCHAR TangentWeightFormat[] = TEXT("the key at tick %d has weighted tangents");
+static constexpr TCHAR InterpModeFormat[] = TEXT("the key at tick %d has interpolation %s");
 static constexpr TCHAR BlendTypeFormat[] = TEXT("blend type is %s, not %s");
 static constexpr TCHAR EaseInFormat[] = TEXT("ease in is %d ticks with %s, not %d ticks with %s");
 static constexpr TCHAR EaseOutFormat[] = TEXT("ease out is %d ticks with %s, not %d ticks with %s");
@@ -479,6 +481,11 @@ void AgentWidgetAnimationTrackKindUtils::ParseChannels(const FJsonObject& Object
 {
 	using namespace AgentWidgetAnimationTrackKindLocal;
 
+	if (Object.Values.IsEmpty())
+	{
+		AddInvalidState(OutDiagnostics, FString::Printf(EmptyChannelsFormat, *Where));
+		return;
+	}
 	for (const auto& Entry : Object.Values)
 	{
 		const FString ChannelName(*Entry.Key);
@@ -842,6 +849,15 @@ TArray<FString> AgentWidgetAnimationTrackKindUtils::FindUnsupportedChannelValues
 
 	const TArrayView<const FFrameNumber> Times = Channel.GetTimes();
 	const TArrayView<const FMovieSceneFloatValue> Values = Channel.GetValues();
+	for (int32 Index = 0; Index < Values.Num(); ++Index)
+	{
+		const ERichCurveInterpMode InterpMode = Values[Index].InterpMode.GetValue();
+		if (InterpMode != RCIM_Constant && InterpMode != RCIM_Linear && InterpMode != RCIM_Cubic)
+		{
+			Differences.Add(FString::Printf(InterpModeFormat, Times[Index].Value, *EnumName(InterpMode)));
+			break;
+		}
+	}
 	const FMovieSceneTangentData UnweightedTangent;
 	for (int32 Index = 0; Index < Values.Num(); ++Index)
 	{
