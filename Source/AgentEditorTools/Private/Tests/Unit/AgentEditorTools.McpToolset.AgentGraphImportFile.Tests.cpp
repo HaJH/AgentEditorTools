@@ -3,6 +3,7 @@
 #if WITH_AUTOMATION_TESTS
 
 #include "AgentGraphImporter.h"
+#include "AgentGraphImportLibrary.h"
 #include "AgentGraphImportResult.h"
 #include "CQTest.h"
 #include "HAL/FileManager.h"
@@ -29,6 +30,7 @@ static constexpr TCHAR ConstantNodeGuid[] = TEXT("B00000000000000000000000000000
 static constexpr TCHAR ConstantProperties[] = TEXT("      R=2.000000\n      MaterialExpressionGuid=C0000000000000000000000000000001\n");
 static constexpr TCHAR ConstantName[] = TEXT("MaterialExpressionConstant_0");
 static constexpr TCHAR OutputPinName[] = TEXT("Output");
+static constexpr TCHAR CreatedNodesJsonKey[] = TEXT("\"createdNodes\"");
 
 static FString ConstantNodeText()
 {
@@ -81,6 +83,18 @@ TEST_CLASS(AgentGraphImportFile, "AgentEditorTools.Unit.McpToolset")
 		ASSERT_THAT(IsTrue(Result.bSucceeded));
 		ASSERT_THAT(AreEqual(PackagedMaterial->GetPathName(), Result.Asset));
 		ASSERT_THAT(AreEqual(1, PackagedMaterial->GetExpressions().Num()));
+	}
+
+	TEST_METHOD(ResultJsonListsCreatedNodes)
+	{
+		WriteT3DFile();
+
+		const FAgentGraphImportResult Result = UAgentGraphImportLibrary::ImportGraphFile(Material->GetPathName(), T3DFilePath, false, false);
+		const FString Json = UAgentGraphImportLibrary::GraphImportResultToJson(Result);
+
+		ASSERT_THAT(AreEqual(1, Result.CreatedNodes.Num()));
+		ASSERT_THAT(IsTrue(Json.Contains(CreatedNodesJsonKey, ESearchCase::CaseSensitive)));
+		ASSERT_THAT(IsTrue(Json.Contains(Result.CreatedNodes[0], ESearchCase::CaseSensitive)));
 	}
 
 	TEST_METHOD(MissingAssetIsAssetNotFound)

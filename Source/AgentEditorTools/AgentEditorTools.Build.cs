@@ -21,6 +21,10 @@ public class AgentEditorTools : ModuleRules
 			"Json",
 			"JsonUtilities",
 			"MaterialEditor",
+			"Niagara",
+			"NiagaraCore",
+			"NiagaraEditor",
+			"NiagaraShader",
 			"Slate",
 			"SlateCore",
 			"UnrealEd"

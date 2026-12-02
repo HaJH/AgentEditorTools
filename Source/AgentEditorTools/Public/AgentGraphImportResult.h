@@ -21,7 +21,11 @@ enum class EAgentGraphImportDiagnosticKind : uint8
 	CompileError,
 	SaveFailed,
 	MissingEntries,
-	ReleasedFromRoot
+	ReleasedFromRoot,
+	NotNiagaraClipboard,
+	NameConflict,
+	PropagatedStaticSwitch,
+	ScriptVariableKept
 };
 
 USTRUCT(BlueprintType)
@@ -48,7 +52,7 @@ struct FAgentGraphImportResult
 	FString Asset;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Agent Graph Import")
-	TArray<FString> CreatedExpressions;
+	TArray<FString> CreatedNodes;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Agent Graph Import")
 	bool bSaved = false;

@@ -13,15 +13,22 @@ class UAgentEditorToolset : public UToolsetDefinition
 	GENERATED_BODY()
 
 public:
-	/** Imports material editor T3D from the file at an absolute path into a material or material function in one call, without opening an asset editor, and returns the result as JSON.
-	 * AssetPath takes an object path (/Game/Dir/M.M) or a package path (/Game/Dir/M).
-	 * Refuses to change the asset while an asset editor for it is open.
-	 * When bReplace is true, deletes every existing expression before importing. When bSave is true, saves only that one asset.
+	/** Imports graph text from the file at an absolute path into a material, a material function or a Niagara script graph in one call, without opening an asset editor, and returns the result as JSON.
+	 * AssetPath takes an object path (/Game/Dir/M.M) or a package path (/Game/Dir/M). A Niagara scratch pad script takes its full subobject path: /Game/Dir/NS_A.NS_A:ScratchModule for one in a system; for one in an emitter the emitter and its scratch pad container sit between the asset and the script.
+	 * Refuses to change the asset while an asset editor for it is open; for a Niagara scratch pad that is the editor of the system or emitter that holds it.
+	 * Result fields: bSucceeded, asset, createdNodes (names of the created expressions for a material, of the created nodes for a Niagara script), bSaved, diagnostics[{kind, detail}].
+	 * Material and material function: the file is material editor T3D (what Ctrl+C in the material editor writes). When bReplace is true, deletes every existing expression before importing. When bSave is true, saves only that one asset.
 	 * When bReplace replaces a material function, each imported function input or output keeps the id of the previous one with the same name, so function calls keep their connections; a previous name the text lacks is reported as UnmatchedFunctionIO.
 	 * Expressions or comments the asset still lists but that no longer exist are dropped before the import and reported as MissingEntries; the nodes they stood for were already lost.
 	 * When bReplace deletes expressions or comments that the engine holds in the root set (assets loaded during editor startup), they are removed from the root set before deletion and reported once as ReleasedFromRoot with the asset path and the numbers of expressions and comments.
-	 * bSucceeded tells whether the import succeeded. UnmatchedRootPin, UnmatchedFunctionIO, NoRoot, CompileError, MissingEntries and ReleasedFromRoot are warnings: they appear in diagnostics but do not fail the import.
-	 * diagnostics[].kind is one of: AssetNotFound, UnsupportedAsset, EditorOpen, FileReadFailed, EmptyImport, RootInFunction, UnmatchedRootPin, UnmatchedFunctionIO, NoRoot, CompileError, SaveFailed, MissingEntries, ReleasedFromRoot. */
+	 * Niagara script: the target must be a module, dynamic input or function script (a script asset or a scratch pad of a system or emitter) whose graph has exactly one output node; anything else is UnsupportedAsset.
+	 * The file is the Niagara clipboard wrapper that Ctrl+C in a script graph writes: a NiagaraClipboardContent object whose ExportedNodes holds the Base64 of the node text, with optional ScriptVariables. Bare node text is rejected as NotNiagaraClipboard.
+	 * An output node is never copied by the editor, so to connect the imported nodes to the graph's output, add a NiagaraNodeOutput block to the node text before encoding it: each of its pins names an output pin of the target's output node and links (LinkedTo) to imported pins. Without the block the imported nodes stay unconnected and NoRoot is reported.
+	 * When bReplace is true, deletes every node except the output node. When appending, a function call with the same name as an existing one, or a parameter input with the same name but a different type as an existing one, is NameConflict; a function call that propagates static switch parameters is PropagatedStaticSwitch. Both are checked on a copy, so the script is not changed.
+	 * A script variable in the wrapper whose name the graph already has is not imported; when its change id differs it is reported as ScriptVariableKept.
+	 * After the import the tool does what Apply in the editor does: it refreshes the nodes that call the script, compiles the script, compiles every script that calls it (directly or through other function calls) and every loaded system whose emitters call it, waiting for those systems to finish. When bSave is true, saves only the package of the system, emitter or script asset that holds the script.
+	 * bSucceeded tells whether the import succeeded. UnmatchedRootPin, UnmatchedFunctionIO, NoRoot, CompileError, MissingEntries, ReleasedFromRoot and ScriptVariableKept are warnings: they appear in diagnostics but do not fail the import. CompileError names each script that failed to compile with its error messages.
+	 * diagnostics[].kind is one of: AssetNotFound, UnsupportedAsset, EditorOpen, FileReadFailed, EmptyImport, RootInFunction, UnmatchedRootPin, UnmatchedFunctionIO, NoRoot, CompileError, SaveFailed, MissingEntries, ReleasedFromRoot, NotNiagaraClipboard, NameConflict, PropagatedStaticSwitch, ScriptVariableKept. */
 	UFUNCTION(meta = (AICallable), Category = "AgentEditorTools")
 	static FString ImportGraph(const FString& AssetPath, const FString& T3DFilePath, bool bReplace, bool bSave = true);
 

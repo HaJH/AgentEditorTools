@@ -3,6 +3,8 @@
 #include "AgentGraphImporter.h"
 
 #include "AgentEditorAssetUtils.h"
+#include "AgentGraphImportCommon.h"
+#include "AgentNiagaraGraphImporter.h"
 #include "Containers/ArrayView.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
@@ -27,6 +29,7 @@
 #include "Materials/MaterialFunctionInterface.h"
 #include "Misc/FileHelper.h"
 #include "Misc/StringFormatArg.h"
+#include "NiagaraScript.h"
 #include "UObject/FindObjectFlags.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/Package.h"
@@ -38,25 +41,14 @@ DEFINE_LOG_CATEGORY_STATIC(LogAgentGraphImporter, Log, All);
 namespace AgentGraphImporterLocal
 {
 
-static constexpr TCHAR BeginObjectClassPrefix[] = TEXT("Begin Object Class=");
-static constexpr TCHAR TopLevelEndObject[] = TEXT("\nEnd Object");
-static constexpr TCHAR PinMarker[] = TEXT("CustomProperties Pin (");
-static constexpr TCHAR PinNameKey[] = TEXT("PinName=\"");
-static constexpr TCHAR PinNameTerminator[] = TEXT("\"");
-static constexpr TCHAR LinkedToKey[] = TEXT("LinkedTo=(");
-static constexpr TCHAR LinkedToTerminator[] = TEXT(")");
-static constexpr TCHAR LinkSeparator[] = TEXT(",");
-static constexpr TCHAR LinkPartSeparator[] = TEXT(" ");
+using AgentGraphImportCommon::AddDiagnostic;
+using AgentGraphImportCommon::Finish;
+
 static constexpr TCHAR LineBreak[] = TEXT("\n");
 static constexpr TCHAR AssetNotFoundDetail[] = TEXT("No asset was given to import into");
 static constexpr TCHAR EmptyImportFormat[] = TEXT("Importing the node text (%d characters after removing root nodes) into %s created no nodes");
-static constexpr TCHAR MalformedRootLinkFormat[] = TEXT("Root pin '%s' has a LinkedTo entry '%s' that is not a node name followed by a pin id");
-static constexpr TCHAR UnsupportedAssetFormat[] = TEXT("%s is a %s, not a material or material function");
-static constexpr TCHAR EditorOpenFormat[] = TEXT("An asset editor for %s is open");
+static constexpr TCHAR UnsupportedAssetFormat[] = TEXT("%s is a %s, not a material, material function or Niagara script");
 static constexpr TCHAR RootInFunctionFormat[] = TEXT("%s is a material function and has no root node");
-static constexpr TCHAR UnmatchedRootPinFormat[] = TEXT("The target root has no pin named '%s'");
-static constexpr TCHAR UnresolvedRootLinkFormat[] = TEXT("Root pin '%s' links to pin %s, which is not among the imported nodes");
-static constexpr TCHAR SaveFailedFormat[] = TEXT("Saving package %s failed");
 static constexpr TCHAR AssetPathNotFoundFormat[] = TEXT("No asset was found at '%s'");
 static constexpr TCHAR FileReadFailedFormat[] = TEXT("Reading the T3D file '%s' failed");
 static constexpr TCHAR ShadingModelPinNameSeparator[] = TEXT(" or ");
@@ -106,121 +98,6 @@ static FString JoinShadingModelPinNames(FMaterialShadingModelField ShadingModels
 		PinNames.Add(DefaultPinName);
 	}
 	return FString::Join(PinNames, ShadingModelPinNameSeparator);
-}
-
-struct FRootPinLinks
-{
-	FName PinName;
-	TArray<FGuid> LinkedPinIds;
-};
-
-static void AddDiagnostic(FAgentGraphImportResult& Result, EAgentGraphImportDiagnosticKind Kind, const FString& Detail)
-{
-	FAgentGraphImportDiagnostic& Diagnostic = Result.Diagnostics.AddDefaulted_GetRef();
-	Diagnostic.Kind = Kind;
-	Diagnostic.Detail = Detail;
-}
-
-static bool IsErrorKind(EAgentGraphImportDiagnosticKind Kind)
-{
-	switch (Kind)
-	{
-	case EAgentGraphImportDiagnosticKind::UnmatchedRootPin:
-	case EAgentGraphImportDiagnosticKind::UnmatchedFunctionIO:
-	case EAgentGraphImportDiagnosticKind::NoRoot:
-	case EAgentGraphImportDiagnosticKind::CompileError:
-	case EAgentGraphImportDiagnosticKind::MissingEntries:
-	case EAgentGraphImportDiagnosticKind::ReleasedFromRoot:
-		return false;
-	default:
-		return true;
-	}
-}
-
-static FAgentGraphImportResult Finish(FAgentGraphImportResult& Result)
-{
-	Result.bSucceeded = !Result.Diagnostics.ContainsByPredicate([](const FAgentGraphImportDiagnostic& Diagnostic)
-	{
-		return IsErrorKind(Diagnostic.Kind);
-	});
-	return MoveTemp(Result);
-}
-
-static FString ExtractBetween(const FString& Line, const TCHAR* Key, const TCHAR* Terminator)
-{
-	const int32 KeyStart = Line.Find(Key, ESearchCase::CaseSensitive);
-	if (KeyStart == INDEX_NONE)
-	{
-		return FString();
-	}
-	const int32 ValueStart = KeyStart + FCString::Strlen(Key);
-	const int32 ValueEnd = Line.Find(Terminator, ESearchCase::CaseSensitive, ESearchDir::FromStart, ValueStart);
-	if (ValueEnd == INDEX_NONE)
-	{
-		return FString();
-	}
-	return Line.Mid(ValueStart, ValueEnd - ValueStart);
-}
-
-static FRootPinLinks ParseRootPin(const FString& PinLine, FAgentGraphImportResult& Result)
-{
-	FRootPinLinks Pin;
-	Pin.PinName = FName(*ExtractBetween(PinLine, PinNameKey, PinNameTerminator));
-
-	TArray<FString> Links;
-	ExtractBetween(PinLine, LinkedToKey, LinkedToTerminator).ParseIntoArray(Links, LinkSeparator, true);
-	for (const FString& Link : Links)
-	{
-		const FString TrimmedLink = Link.TrimStartAndEnd();
-		FString NodeName;
-		FString PinIdText;
-		FGuid PinId;
-		if (!TrimmedLink.Split(LinkPartSeparator, &NodeName, &PinIdText) || !FGuid::Parse(PinIdText, PinId))
-		{
-			AddDiagnostic(Result, EAgentGraphImportDiagnosticKind::UnmatchedRootPin, FString::Printf(MalformedRootLinkFormat, *Pin.PinName.ToString(), *TrimmedLink));
-			continue;
-		}
-		Pin.LinkedPinIds.Add(PinId);
-	}
-	return Pin;
-}
-
-static void ParseRootPins(const FString& RootBlock, TArray<FRootPinLinks>& OutRootPins, FAgentGraphImportResult& Result)
-{
-	int32 PinStart = RootBlock.Find(PinMarker, ESearchCase::CaseSensitive);
-	while (PinStart != INDEX_NONE)
-	{
-		int32 LineEnd = RootBlock.Find(LineBreak, ESearchCase::CaseSensitive, ESearchDir::FromStart, PinStart);
-		if (LineEnd == INDEX_NONE)
-		{
-			LineEnd = RootBlock.Len();
-		}
-		OutRootPins.Add(ParseRootPin(RootBlock.Mid(PinStart, LineEnd - PinStart), Result));
-		PinStart = RootBlock.Find(PinMarker, ESearchCase::CaseSensitive, ESearchDir::FromStart, LineEnd);
-	}
-}
-
-static bool ExtractRootNodes(const FString& Text, FString& OutNodeText, TArray<FRootPinLinks>& OutRootPins, FAgentGraphImportResult& Result)
-{
-	const FString RootBegin = FString(BeginObjectClassPrefix) + UMaterialGraphNode_Root::StaticClass()->GetPathName() + LinkPartSeparator;
-	OutNodeText.Reset();
-	bool bFoundRoot = false;
-	int32 SearchFrom = 0;
-	for (;;)
-	{
-		const int32 BlockStart = Text.Find(RootBegin, ESearchCase::CaseSensitive, ESearchDir::FromStart, SearchFrom);
-		if (BlockStart == INDEX_NONE)
-		{
-			OutNodeText += Text.Mid(SearchFrom);
-			return bFoundRoot;
-		}
-		const int32 EndLineStart = Text.Find(TopLevelEndObject, ESearchCase::CaseSensitive, ESearchDir::FromStart, BlockStart);
-		const int32 BlockEnd = EndLineStart == INDEX_NONE ? Text.Len() : EndLineStart + FCString::Strlen(TopLevelEndObject);
-		OutNodeText += Text.Mid(SearchFrom, BlockStart - SearchFrom);
-		ParseRootPins(Text.Mid(BlockStart, BlockEnd - BlockStart), OutRootPins, Result);
-		bFoundRoot = true;
-		SearchFrom = BlockEnd;
-	}
 }
 
 static void DetachLeftoverEditorOnlyData(UMaterialFunction& Function)
@@ -525,7 +402,7 @@ static void RegisterPastedNodes(const UMaterialGraph& Graph, const TSet<UEdGraph
 
 	for (const UMaterialExpression* NewExpression : NewExpressions)
 	{
-		Result.CreatedExpressions.Add(NewExpression->GetName());
+		Result.CreatedNodes.Add(NewExpression->GetName());
 	}
 }
 
@@ -569,45 +446,13 @@ static UEdGraphPin* FindRootInputPin(const UMaterialGraph& Graph, FName PinName)
 	return nullptr;
 }
 
-static void ConnectRoot(const UMaterialGraph& Graph, const TSet<UEdGraphNode*>& PastedNodes, const TArray<FRootPinLinks>& RootPins, FAgentGraphImportResult& Result)
+static void ConnectRoot(const UMaterialGraph& Graph, const TSet<UEdGraphNode*>& PastedNodes, TConstArrayView<AgentGraphImportCommon::FEndNodePinLinks> RootPins, FAgentGraphImportResult& Result)
 {
 	check(Graph.RootNode);
-
-	TMap<FGuid, UEdGraphPin*> PastedPins;
-	for (const UEdGraphNode* Node : PastedNodes)
+	AgentGraphImportCommon::ConnectEndNodePins(PastedNodes, RootPins, [&Graph](FName PinName)
 	{
-		for (UEdGraphPin* Pin : Node->Pins)
-		{
-			PastedPins.Add(Pin->PinId, Pin);
-		}
-	}
-
-	for (const FRootPinLinks& RootPin : RootPins)
-	{
-		if (RootPin.LinkedPinIds.IsEmpty())
-		{
-			continue;
-		}
-
-		UEdGraphPin* TargetPin = FindRootInputPin(Graph, RootPin.PinName);
-		if (!TargetPin)
-		{
-			AddDiagnostic(Result, EAgentGraphImportDiagnosticKind::UnmatchedRootPin, FString::Printf(UnmatchedRootPinFormat, *RootPin.PinName.ToString()));
-			continue;
-		}
-
-		TargetPin->BreakAllPinLinks();
-		for (const FGuid& LinkedPinId : RootPin.LinkedPinIds)
-		{
-			UEdGraphPin* const* SourcePin = PastedPins.Find(LinkedPinId);
-			if (!SourcePin)
-			{
-				AddDiagnostic(Result, EAgentGraphImportDiagnosticKind::UnmatchedRootPin, FString::Printf(UnresolvedRootLinkFormat, *RootPin.PinName.ToString(), *LinkedPinId.ToString()));
-				continue;
-			}
-			TargetPin->MakeLinkTo(*SourcePin);
-		}
-	}
+		return FindRootInputPin(Graph, PinName);
+	}, Result);
 }
 
 static void CopyExpressionsBackToFunction(const UMaterial& EditMaterial, UMaterialFunction& Function)
@@ -701,6 +546,11 @@ FAgentGraphImportResult FAgentGraphImporter::Import(UObject* Asset, const FStrin
 	}
 	Result.Asset = Asset->GetPathName();
 
+	if (UNiagaraScript* NiagaraScript = Cast<UNiagaraScript>(Asset))
+	{
+		return FAgentNiagaraGraphImporter::Import(*NiagaraScript, Text, bReplace, bSave, Result);
+	}
+
 	UMaterial* Material = Cast<UMaterial>(Asset);
 	UMaterialFunction* Function = Cast<UMaterialFunction>(Asset);
 	if (!Material && !Function)
@@ -709,15 +559,14 @@ FAgentGraphImportResult FAgentGraphImporter::Import(UObject* Asset, const FStrin
 		return Finish(Result);
 	}
 
-	if (AgentEditorAssetUtils::IsAssetEditorOpen(*Asset))
+	if (AgentGraphImportCommon::RejectIfEditorOpen(*Asset, Result))
 	{
-		AddDiagnostic(Result, EAgentGraphImportDiagnosticKind::EditorOpen, FString::Printf(EditorOpenFormat, *Result.Asset));
 		return Finish(Result);
 	}
 
 	FString NodeText;
-	TArray<FRootPinLinks> RootPins;
-	const bool bHasRoot = ExtractRootNodes(Text, NodeText, RootPins, Result);
+	TArray<AgentGraphImportCommon::FEndNodePinLinks> RootPins;
+	const bool bHasRoot = AgentGraphImportCommon::ExtractEndNodeBlocks(Text, *UMaterialGraphNode_Root::StaticClass(), NodeText, RootPins, Result);
 	if (Function && bHasRoot)
 	{
 		AddDiagnostic(Result, EAgentGraphImportDiagnosticKind::RootInFunction, FString::Printf(RootInFunctionFormat, *Result.Asset));
@@ -801,14 +650,7 @@ FAgentGraphImportResult FAgentGraphImporter::Import(UObject* Asset, const FStrin
 		UMaterialEditingLibrary::UpdateMaterialFunction(Function);
 	}
 
-	if (bSave)
-	{
-		Result.bSaved = AgentEditorAssetUtils::SaveAssetPackage(*Asset);
-		if (!Result.bSaved)
-		{
-			AddDiagnostic(Result, EAgentGraphImportDiagnosticKind::SaveFailed, FString::Printf(SaveFailedFormat, *Asset->GetPackage()->GetName()));
-		}
-	}
+	AgentGraphImportCommon::SaveIfRequested(*Asset, bSave, Result);
 
 	return Finish(Result);
 }

@@ -487,7 +487,7 @@ TEST_CLASS(AgentGraphImporter, "AgentEditorTools.Unit.GraphImport")
 
 		ASSERT_THAT(IsTrue(Result.bSucceeded));
 		ASSERT_THAT(IsTrue(Result.Diagnostics.IsEmpty()));
-		ASSERT_THAT(AreEqual(2, Result.CreatedExpressions.Num()));
+		ASSERT_THAT(AreEqual(2, Result.CreatedNodes.Num()));
 		ASSERT_THAT(AreEqual(2, Material->GetExpressions().Num()));
 
 		UMaterialExpressionConstant* Constant = FindExpression<UMaterialExpressionConstant>(*Material);
@@ -541,7 +541,7 @@ TEST_CLASS(AgentGraphImporter, "AgentEditorTools.Unit.GraphImport")
 		ASSERT_THAT(IsTrue(Result.bSucceeded));
 		ASSERT_THAT(AreEqual(1, CountDiagnostics(Result, EAgentGraphImportDiagnosticKind::ReleasedFromRoot)));
 		ASSERT_THAT(IsTrue(FindDiagnostic(Result, EAgentGraphImportDiagnosticKind::ReleasedFromRoot)->Detail.Contains(Result.Asset)));
-		ASSERT_THAT(IsTrue(HoldsExactlyExpressionsNamed(*Function, Result.CreatedExpressions)));
+		ASSERT_THAT(IsTrue(HoldsExactlyExpressionsNamed(*Function, Result.CreatedNodes)));
 		ASSERT_THAT(IsTrue(WasReleasedAndDeleted(*First)));
 		ASSERT_THAT(IsTrue(WasReleasedAndDeleted(*Second)));
 	}
@@ -572,7 +572,7 @@ TEST_CLASS(AgentGraphImporter, "AgentEditorTools.Unit.GraphImport")
 		ASSERT_THAT(IsTrue(Result.bSucceeded));
 		ASSERT_THAT(AreEqual(1, CountDiagnostics(Result, EAgentGraphImportDiagnosticKind::ReleasedFromRoot)));
 		ASSERT_THAT(IsTrue(Function->GetEditorComments().IsEmpty()));
-		ASSERT_THAT(IsTrue(HoldsExactlyExpressionsNamed(*Function, Result.CreatedExpressions)));
+		ASSERT_THAT(IsTrue(HoldsExactlyExpressionsNamed(*Function, Result.CreatedNodes)));
 		ASSERT_THAT(IsTrue(WasReleasedAndDeleted(*Comment)));
 	}
 
@@ -693,14 +693,14 @@ TEST_CLASS(AgentGraphImporter, "AgentEditorTools.Unit.GraphImport")
 
 		ASSERT_THAT(IsTrue(Result.bSucceeded));
 		ASSERT_THAT(IsTrue(Result.bSaved));
-		ASSERT_THAT(IsTrue(HoldsExactlyExpressionsNamed(*Duplicate, Result.CreatedExpressions)));
+		ASSERT_THAT(IsTrue(HoldsExactlyExpressionsNamed(*Duplicate, Result.CreatedNodes)));
 		ASSERT_THAT(IsTrue(Leftover.IsValid()));
 		ASSERT_THAT(IsFalse(Leftover->IsIn(Package)));
 		ASSERT_THAT(IsTrue(Leftover->GetOuter()->IsA<UMaterialFunctionInterface>()));
 
 		const UMaterialFunction* Reloaded = LoadSavedCopy(*Package, DuplicatedFunctionName);
 		ASSERT_THAT(IsNotNull(Reloaded));
-		ASSERT_THAT(IsTrue(HoldsExactlyExpressionsNamed(*Reloaded, Result.CreatedExpressions)));
+		ASSERT_THAT(IsTrue(HoldsExactlyExpressionsNamed(*Reloaded, Result.CreatedNodes)));
 	}
 
 	TEST_METHOD(ReplaceDropsMissingEntriesAndReportsThem)
@@ -712,7 +712,7 @@ TEST_CLASS(AgentGraphImporter, "AgentEditorTools.Unit.GraphImport")
 
 		ASSERT_THAT(IsTrue(Result.bSucceeded));
 		ASSERT_THAT(IsTrue(AgentGraphImportT3D::HasDiagnostic(Result, EAgentGraphImportDiagnosticKind::MissingEntries)));
-		ASSERT_THAT(IsTrue(HoldsExactlyExpressionsNamed(*Function, Result.CreatedExpressions)));
+		ASSERT_THAT(IsTrue(HoldsExactlyExpressionsNamed(*Function, Result.CreatedNodes)));
 		ASSERT_THAT(IsTrue(Function->GetEditorComments().IsEmpty()));
 	}
 
@@ -726,7 +726,7 @@ TEST_CLASS(AgentGraphImporter, "AgentEditorTools.Unit.GraphImport")
 
 		ASSERT_THAT(IsTrue(Result.bSucceeded));
 		ASSERT_THAT(IsTrue(AgentGraphImportT3D::HasDiagnostic(Result, EAgentGraphImportDiagnosticKind::MissingEntries)));
-		ASSERT_THAT(AreEqual(LiveExpressions.Num() + Result.CreatedExpressions.Num(), Function->GetExpressions().Num()));
+		ASSERT_THAT(AreEqual(LiveExpressions.Num() + Result.CreatedNodes.Num(), Function->GetExpressions().Num()));
 		ASSERT_THAT(IsTrue(HoldsOnlyLiveExpressions(*Function)));
 		ASSERT_THAT(IsTrue(Algo::AllOf(LiveExpressions, [this](const TObjectPtr<UMaterialExpression>& Expression)
 		{
