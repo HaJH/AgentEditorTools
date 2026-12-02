@@ -20,6 +20,7 @@
 #include "NiagaraSystem.h"
 #include "NiagaraTypes.h"
 #include "Tests/Support/AgentNiagaraGraphImportT3D.h"
+#include "UObject/FindObjectFlags.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectHash.h"
@@ -76,7 +77,7 @@ inline void Discard(UObject* Object)
 		return;
 	}
 	TArray<UObject*> Inner;
-	GetObjectsWithOuter(Object, Inner, true);
+	GetObjectsWithOuter(Object, Inner, EGetObjectsFlags::IncludeNestedObjects);
 	Inner.Add(Object);
 	for (UObject* Discarded : Inner)
 	{
