@@ -64,6 +64,9 @@ struct FAgentWidgetAnimationStateResult
 	bool bCreated = false;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Agent Widget Animation State")
+	bool bUnchanged = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Agent Widget Animation State")
 	bool bWritten = false;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Agent Widget Animation State")

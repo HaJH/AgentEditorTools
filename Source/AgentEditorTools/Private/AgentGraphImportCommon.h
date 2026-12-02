@@ -33,6 +33,10 @@ void ConnectEndNodePins(const TSet<UEdGraphNode*>& PastedNodes, TConstArrayView<
 
 bool RejectIfEditorOpen(UObject& Asset, FAgentGraphImportResult& Result);
 
-void SaveIfRequested(UObject& Asset, bool bSave, FAgentGraphImportResult& Result);
+FString MakeInputStamp(const FString& Text);
+
+bool SkipIfUnchanged(const UObject& StampTarget, const FString& Stamp, bool bReplace, bool bForce, FAgentGraphImportResult& Result);
+
+void SaveAndStampIfRequested(UObject& Asset, UObject& StampTarget, const FString& Stamp, bool bReplace, bool bSave, FAgentGraphImportResult& Result);
 
 }

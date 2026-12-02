@@ -21,14 +21,14 @@ static FString ResultToJson(const ResultType& Result)
 
 }
 
-FAgentWidgetAnimationStateResult UAgentWidgetAnimationStateLibrary::ApplyWidgetAnimationStateFile(const FString& StateFilePath, bool bWrite)
+FAgentWidgetAnimationStateResult UAgentWidgetAnimationStateLibrary::ApplyWidgetAnimationStateFile(const FString& StateFilePath, bool bWrite, bool bForce)
 {
-	return FAgentWidgetAnimationStateApplier::ApplyFile(StateFilePath, bWrite);
+	return FAgentWidgetAnimationStateApplier::ApplyFile(StateFilePath, bWrite, bForce);
 }
 
-FAgentWidgetAnimationStateResult UAgentWidgetAnimationStateLibrary::ApplyWidgetAnimationStateJson(const FString& StateJson, bool bWrite)
+FAgentWidgetAnimationStateResult UAgentWidgetAnimationStateLibrary::ApplyWidgetAnimationStateJson(const FString& StateJson, bool bWrite, bool bForce)
 {
-	return FAgentWidgetAnimationStateApplier::ApplyJson(StateJson, bWrite);
+	return FAgentWidgetAnimationStateApplier::ApplyJson(StateJson, bWrite, bForce);
 }
 
 FAgentWidgetAnimationReadResult UAgentWidgetAnimationStateLibrary::ReadWidgetAnimationStateFile(const FString& WidgetBlueprint, const FString& Animation, const FString& OutFilePath)

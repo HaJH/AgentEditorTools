@@ -22,6 +22,7 @@
 #include "Sections/MovieSceneFloatSection.h"
 #include "Sections/MovieSceneParameterSection.h"
 #include "Templates/UniquePtr.h"
+#include "Tests/Support/AgentReadOnlyPackageFile.h"
 #include "Tests/Support/AgentWidgetAnimationTestFixture.h"
 #include "Tracks/MovieSceneColorTrack.h"
 #include "Tracks/MovieSceneFloatTrack.h"
@@ -394,6 +395,102 @@ TEST_CLASS(WidgetAnimationStateApplier, "AgentEditorTools.Unit.WidgetAnimationSt
 		Range.End = RangeStart + QuarterTick * TickSeconds;
 
 		ExpectRejectedWithoutChange(StateOf({ OpacityTrackWithRange(Range) }), EAgentWidgetAnimationStateDiagnosticKind::InvalidState);
+	}
+
+	UMovieScene* ApplyAndGetMovieScene(const FAgentWidgetAnimationState& State)
+	{
+		const FAgentWidgetAnimationStateResult First = FAgentWidgetAnimationStateApplier::Apply(State, true);
+		const UWidgetAnimation* Animation = Fixture->FindAnimation(AnimationName);
+		return First.bSaved && First.Diagnostics.IsEmpty() && Animation ? Animation->MovieScene.Get() : nullptr;
+	}
+
+	TEST_METHOD(SameInputTwiceIsUnchangedAndKeepsMovieScene)
+	{
+		const FAgentWidgetAnimationState State = StateOf({ OpacityTrack() });
+		const UMovieScene* Written = ApplyAndGetMovieScene(State);
+		ASSERT_THAT(IsNotNull(Written));
+
+		const FAgentWidgetAnimationStateResult Result = FAgentWidgetAnimationStateApplier::Apply(State, true);
+
+		ASSERT_THAT(IsTrue(Result.bSucceeded));
+		ASSERT_THAT(IsTrue(Result.bUnchanged));
+		ASSERT_THAT(IsFalse(Result.bWritten));
+		ASSERT_THAT(IsFalse(Result.bSaved));
+		ASSERT_THAT(IsTrue(Fixture->FindAnimation(AnimationName)->MovieScene == Written));
+	}
+
+	TEST_METHOD(ChangedInputRebuilds)
+	{
+		const UMovieScene* Written = ApplyAndGetMovieScene(StateOf({ OpacityTrack() }));
+		ASSERT_THAT(IsNotNull(Written));
+
+		const FAgentWidgetAnimationStateResult Result = FAgentWidgetAnimationStateApplier::Apply(StateOf({ ColorTrack() }), true);
+
+		ASSERT_THAT(IsFalse(Result.bUnchanged));
+		ASSERT_THAT(IsTrue(Result.bWritten));
+		ASSERT_THAT(IsTrue(Result.bSaved));
+		ASSERT_THAT(IsFalse(Fixture->FindAnimation(AnimationName)->MovieScene == Written));
+	}
+
+	TEST_METHOD(ForceRebuildsSameInput)
+	{
+		const FAgentWidgetAnimationState State = StateOf({ OpacityTrack() });
+		const UMovieScene* Written = ApplyAndGetMovieScene(State);
+		ASSERT_THAT(IsNotNull(Written));
+
+		const FAgentWidgetAnimationStateResult Result = FAgentWidgetAnimationStateApplier::Apply(State, true, true);
+
+		ASSERT_THAT(IsTrue(Result.bUnchanged));
+		ASSERT_THAT(IsTrue(Result.bWritten));
+		ASSERT_THAT(IsTrue(Result.bSaved));
+		ASSERT_THAT(IsFalse(Fixture->FindAnimation(AnimationName)->MovieScene == Written));
+	}
+
+	TEST_METHOD(CheckOnlyReportsUnchangedAndKeepsMovieScene)
+	{
+		const FAgentWidgetAnimationState State = StateOf({ OpacityTrack() });
+		const UMovieScene* Written = ApplyAndGetMovieScene(State);
+		ASSERT_THAT(IsNotNull(Written));
+
+		const FAgentWidgetAnimationStateResult Result = FAgentWidgetAnimationStateApplier::Apply(State, false);
+
+		ASSERT_THAT(IsTrue(Result.bSucceeded));
+		ASSERT_THAT(IsTrue(Result.bUnchanged));
+		ASSERT_THAT(IsFalse(Result.bWritten));
+		ASSERT_THAT(IsFalse(Result.bSaved));
+		ASSERT_THAT(IsTrue(Fixture->FindAnimation(AnimationName)->MovieScene == Written));
+	}
+
+	TEST_METHOD(WriteWithWarningLeavesNoStamp)
+	{
+		const FTestWidgetBlueprint Bound(UAgentWidgetAnimationBoundTestWidget::StaticClass());
+		const FAgentWidgetAnimationState State = MakeState(*Bound.Blueprint, AnimationName, Length, { OpacityTrack() });
+		const FAgentWidgetAnimationStateResult First = FAgentWidgetAnimationStateApplier::Apply(State, true);
+		ASSERT_THAT(IsTrue(First.bWritten));
+		ASSERT_THAT(IsTrue(HasDiagnostic(First.Diagnostics, EAgentWidgetAnimationStateDiagnosticKind::MissingBoundAnimation)));
+
+		const FAgentWidgetAnimationStateResult Result = FAgentWidgetAnimationStateApplier::Apply(State, true);
+
+		ASSERT_THAT(IsFalse(Result.bUnchanged));
+		ASSERT_THAT(IsTrue(Result.bWritten));
+	}
+
+	TEST_METHOD(FailedSaveLeavesNoStamp)
+	{
+		const FAgentWidgetAnimationState State = StateOf({ OpacityTrack() });
+		{
+			const FAgentReadOnlyPackageFile ReadOnly(*TestRunner, *Fixture->Blueprint->GetPackage());
+			const FAgentWidgetAnimationStateResult Failed = FAgentWidgetAnimationStateApplier::Apply(State, true);
+			ASSERT_THAT(IsTrue(Failed.bWritten));
+			ASSERT_THAT(IsFalse(Failed.bSaved));
+			ASSERT_THAT(IsTrue(HasDiagnostic(Failed.Diagnostics, EAgentWidgetAnimationStateDiagnosticKind::SaveFailed)));
+		}
+
+		const FAgentWidgetAnimationStateResult Result = FAgentWidgetAnimationStateApplier::Apply(State, true);
+
+		ASSERT_THAT(IsFalse(Result.bUnchanged));
+		ASSERT_THAT(IsTrue(Result.bWritten));
+		ASSERT_THAT(IsTrue(Result.bSaved));
 	}
 };
 

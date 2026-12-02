@@ -43,4 +43,8 @@ struct FAgentMaterialInstanceState
 	TArray<FAgentMaterialInstanceWrite> Writes;
 
 	static bool ParseJson(const FString& JsonText, FAgentMaterialInstanceState& OutState, TArray<FAgentMaterialInstanceStateDiagnostic>& OutDiagnostics);
+
+	FString ToJson() const;
+
+	static FString SamplerTypeName(EMaterialSamplerType SamplerType);
 };

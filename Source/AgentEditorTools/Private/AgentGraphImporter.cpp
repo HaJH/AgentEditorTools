@@ -4,6 +4,7 @@
 
 #include "AgentEditorAssetUtils.h"
 #include "AgentGraphImportCommon.h"
+#include "AgentInputStamp.h"
 #include "AgentNiagaraGraphImporter.h"
 #include "Containers/ArrayView.h"
 #include "EdGraph/EdGraphNode.h"
@@ -507,7 +508,7 @@ FString FAgentGraphImporter::GetEnglishRootInputName(EMaterialProperty Property,
 	}
 }
 
-FAgentGraphImportResult FAgentGraphImporter::ImportFile(const FString& AssetPath, const FString& T3DFilePath, bool bReplace, bool bSave)
+FAgentGraphImportResult FAgentGraphImporter::ImportFile(const FString& AssetPath, const FString& T3DFilePath, bool bReplace, bool bSave, bool bForce)
 {
 	using namespace AgentGraphImporterLocal;
 
@@ -529,10 +530,10 @@ FAgentGraphImportResult FAgentGraphImporter::ImportFile(const FString& AssetPath
 		Result.Asset = AssetPath;
 		return Finish(Result);
 	}
-	return Import(Asset, Text, bReplace, bSave);
+	return Import(Asset, Text, bReplace, bSave, bForce);
 }
 
-FAgentGraphImportResult FAgentGraphImporter::Import(UObject* Asset, const FString& Text, bool bReplace, bool bSave)
+FAgentGraphImportResult FAgentGraphImporter::Import(UObject* Asset, const FString& Text, bool bReplace, bool bSave, bool bForce)
 {
 	using namespace AgentGraphImporterLocal;
 
@@ -548,7 +549,7 @@ FAgentGraphImportResult FAgentGraphImporter::Import(UObject* Asset, const FStrin
 
 	if (UNiagaraScript* NiagaraScript = Cast<UNiagaraScript>(Asset))
 	{
-		return FAgentNiagaraGraphImporter::Import(*NiagaraScript, Text, bReplace, bSave, Result);
+		return FAgentNiagaraGraphImporter::Import(*NiagaraScript, Text, bReplace, bSave, bForce, Result);
 	}
 
 	UMaterial* Material = Cast<UMaterial>(Asset);
@@ -564,6 +565,12 @@ FAgentGraphImportResult FAgentGraphImporter::Import(UObject* Asset, const FStrin
 		return Finish(Result);
 	}
 
+	const FString Stamp = AgentGraphImportCommon::MakeInputStamp(Text);
+	if (AgentGraphImportCommon::SkipIfUnchanged(*Asset, Stamp, bReplace, bForce, Result))
+	{
+		return Finish(Result);
+	}
+
 	FString NodeText;
 	TArray<AgentGraphImportCommon::FEndNodePinLinks> RootPins;
 	const bool bHasRoot = AgentGraphImportCommon::ExtractEndNodeBlocks(Text, *UMaterialGraphNode_Root::StaticClass(), NodeText, RootPins, Result);
@@ -573,6 +580,7 @@ FAgentGraphImportResult FAgentGraphImporter::Import(UObject* Asset, const FStrin
 		return Finish(Result);
 	}
 
+	AgentInputStamp::Clear(*Asset);
 	if (Function)
 	{
 		DetachLeftoverEditorOnlyData(*Function);
@@ -650,7 +658,7 @@ FAgentGraphImportResult FAgentGraphImporter::Import(UObject* Asset, const FStrin
 		UMaterialEditingLibrary::UpdateMaterialFunction(Function);
 	}
 
-	AgentGraphImportCommon::SaveIfRequested(*Asset, bSave, Result);
+	AgentGraphImportCommon::SaveAndStampIfRequested(*Asset, *Asset, Stamp, bReplace, bSave, Result);
 
 	return Finish(Result);
 }

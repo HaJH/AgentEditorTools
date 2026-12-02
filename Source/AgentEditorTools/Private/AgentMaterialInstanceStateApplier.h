@@ -10,6 +10,6 @@ struct FAgentMaterialInstanceState;
 class FAgentMaterialInstanceStateApplier
 {
 public:
-	static FAgentMaterialInstanceStateResult ApplyFile(const FString& StateFilePath, bool bWrite);
-	static FAgentMaterialInstanceStateResult Apply(const FAgentMaterialInstanceState& State, bool bWrite);
+	static FAgentMaterialInstanceStateResult ApplyFile(const FString& StateFilePath, bool bWrite, bool bForce = false);
+	static FAgentMaterialInstanceStateResult Apply(const FAgentMaterialInstanceState& State, bool bWrite, bool bForce = false);
 };

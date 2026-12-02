@@ -10,5 +10,5 @@ class UNiagaraScript;
 class FAgentNiagaraGraphImporter
 {
 public:
-	static FAgentGraphImportResult Import(UNiagaraScript& Script, const FString& Text, bool bReplace, bool bSave, FAgentGraphImportResult& Result);
+	static FAgentGraphImportResult Import(UNiagaraScript& Script, const FString& Text, bool bReplace, bool bSave, bool bForce, FAgentGraphImportResult& Result);
 };

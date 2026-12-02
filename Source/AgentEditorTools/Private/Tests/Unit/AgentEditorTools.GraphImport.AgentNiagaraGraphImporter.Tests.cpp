@@ -8,7 +8,9 @@
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
+#include "HAL/FileManager.h"
 #include "Misc/Guid.h"
+#include "Misc/PackageName.h"
 #include "NiagaraCommon.h"
 #include "NiagaraGraph.h"
 #include "NiagaraNodeFunctionCall.h"
@@ -22,8 +24,11 @@
 #include "Tests/Support/AgentGraphImportT3D.h"
 #include "Tests/Support/AgentNiagaraGraphImportFixture.h"
 #include "Tests/Support/AgentNiagaraGraphImportT3D.h"
+#include "Tests/Support/AgentReadOnlyPackageFile.h"
+#include "UObject/Linker.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/UObjectGlobals.h"
 
 namespace AgentNiagaraGraphImporterTests
 {
@@ -52,6 +57,8 @@ static constexpr TCHAR BrokenHlsl[] = TEXT("Out = In +;");
 static constexpr TCHAR MissingOutputPinName[] = TEXT("No Such Output");
 static constexpr TCHAR ScriptVariableDescription[] = TEXT("Value read by the imported module");
 static constexpr int32 SortPriorityOffset = 5;
+static constexpr TCHAR SavedPackageRoot[] = TEXT("/Temp/AgentNiagaraGraphImportTests/");
+static constexpr TCHAR SavedScriptName[] = TEXT("SavedScript");
 
 static UNiagaraNodeInput* FindCreatedInput(const UNiagaraScript& Script, const FAgentGraphImportResult& Result)
 {
@@ -140,6 +147,8 @@ TEST_CLASS(AgentNiagaraGraphImporter, "AgentEditorTools.Unit.GraphImport")
 	TStrongObjectPtr<UNiagaraScript> Module;
 	TStrongObjectPtr<UNiagaraScript> Function;
 	TStrongObjectPtr<UNiagaraSystem> System;
+	TArray<TStrongObjectPtr<UNiagaraScript>> SavedScripts;
+	TArray<FString> SavedFilenames;
 
 	BEFORE_EACH()
 	{
@@ -158,6 +167,7 @@ TEST_CLASS(AgentNiagaraGraphImporter, "AgentEditorTools.Unit.GraphImport")
 		Module.Reset();
 		Function.Reset();
 		System.Reset();
+		DiscardSavedScripts();
 	}
 
 	UNiagaraSystem* MakeSystem()
@@ -451,6 +461,156 @@ TEST_CLASS(AgentNiagaraGraphImporter, "AgentEditorTools.Unit.GraphImport")
 
 		ASSERT_THAT(IsTrue(Result.bSucceeded));
 		ASSERT_THAT(IsTrue(HasCompileErrorNaming(Result, Function->GetPathName())));
+	}
+
+	UNiagaraScript* CreateSavedScript(const TCHAR* SourcePath)
+	{
+		const FString PackageName = SavedPackageRoot + FGuid::NewGuid().ToString();
+		SavedFilenames.Add(FPackageName::LongPackageNameToFilename(PackageName, FPackageName::GetAssetPackageExtension()));
+		UNiagaraScript* Script = AgentNiagaraGraphImportFixture::DuplicateEngineObject<UNiagaraScript>(SourcePath, CreatePackage(*PackageName), SavedScriptName);
+		if (Script)
+		{
+			Script->SetFlags(RF_Public | RF_Standalone);
+			SavedScripts.Emplace(Script);
+		}
+		return Script;
+	}
+
+	void DiscardSavedScripts()
+	{
+		for (const TStrongObjectPtr<UNiagaraScript>& Script : SavedScripts)
+		{
+			UPackage* Package = Script->GetPackage();
+			AgentNiagaraGraphImportFixture::Discard(Script.Get());
+			ResetLoaders(Package);
+		}
+		SavedScripts.Reset();
+		for (const FString& Filename : SavedFilenames)
+		{
+			IFileManager::Get().Delete(*Filename);
+		}
+		SavedFilenames.Reset();
+	}
+
+	static bool ImportedCleanlyAndSaved(const FAgentGraphImportResult& Result)
+	{
+		return Result.bSucceeded && Result.Diagnostics.IsEmpty() && Result.bSaved && !Result.CreatedNodes.IsEmpty();
+	}
+
+	TEST_METHOD(SameReplaceInputTwiceIsUnchangedAndKeepsNodes)
+	{
+		using namespace AgentNiagaraGraphImportFixture;
+		UNiagaraScript* Saved = CreateSavedScript(DefaultModulePath);
+		ASSERT_THAT(IsNotNull(Saved));
+		const FString Text = ModuleValueText(*Saved);
+		ASSERT_THAT(IsTrue(ImportedCleanlyAndSaved(FAgentGraphImporter::Import(Saved, Text, true, true))));
+		const TSet<UEdGraphNode*> Nodes = NodesOf(*Saved);
+
+		const FAgentGraphImportResult Result = FAgentGraphImporter::Import(Saved, Text, true, true);
+
+		ASSERT_THAT(IsTrue(Result.bSucceeded));
+		ASSERT_THAT(IsTrue(Result.bUnchanged));
+		ASSERT_THAT(IsTrue(Result.CreatedNodes.IsEmpty()));
+		ASSERT_THAT(IsFalse(Result.bSaved));
+		ASSERT_THAT(IsTrue(HoldsExactly(*Saved, Nodes)));
+	}
+
+	TEST_METHOD(ChangedReplaceInputImports)
+	{
+		using namespace AgentNiagaraGraphImportFixture;
+		UNiagaraScript* Saved = CreateSavedScript(DefaultModulePath);
+		ASSERT_THAT(IsNotNull(Saved));
+		const FString Text = ModuleValueText(*Saved);
+		const FString ChangedText = AgentNiagaraGraphImportT3D::Wrap(ModuleValueNodeText(*Saved, false, FirstOutputPinName(*Saved)));
+		ASSERT_THAT(IsTrue(ImportedCleanlyAndSaved(FAgentGraphImporter::Import(Saved, Text, true, true))));
+
+		const FAgentGraphImportResult Result = FAgentGraphImporter::Import(Saved, ChangedText, true, true);
+
+		ASSERT_THAT(IsFalse(Result.bUnchanged));
+		ASSERT_THAT(IsFalse(Result.CreatedNodes.IsEmpty()));
+		ASSERT_THAT(IsTrue(Result.bSaved));
+	}
+
+	TEST_METHOD(ForceImportsSameReplaceInput)
+	{
+		using namespace AgentNiagaraGraphImportFixture;
+		UNiagaraScript* Saved = CreateSavedScript(DefaultModulePath);
+		ASSERT_THAT(IsNotNull(Saved));
+		const FString Text = ModuleValueText(*Saved);
+		ASSERT_THAT(IsTrue(ImportedCleanlyAndSaved(FAgentGraphImporter::Import(Saved, Text, true, true))));
+
+		const FAgentGraphImportResult Result = FAgentGraphImporter::Import(Saved, Text, true, true, true);
+
+		ASSERT_THAT(IsTrue(Result.bUnchanged));
+		ASSERT_THAT(IsFalse(Result.CreatedNodes.IsEmpty()));
+		ASSERT_THAT(IsTrue(Result.bSaved));
+	}
+
+	TEST_METHOD(ImportWithDiagnosticLeavesNoStamp)
+	{
+		UNiagaraScript* Saved = CreateSavedScript(AgentNiagaraGraphImportFixture::DefaultFunctionPath);
+		ASSERT_THAT(IsNotNull(Saved));
+		const FString Text = BrokenHlslFunctionText(*Saved);
+		const FAgentGraphImportResult First = FAgentGraphImporter::Import(Saved, Text, true, true);
+		ASSERT_THAT(IsTrue(First.bSaved));
+		ASSERT_THAT(IsTrue(HasCompileErrorNaming(First, Saved->GetPathName())));
+
+		const FAgentGraphImportResult Result = FAgentGraphImporter::Import(Saved, Text, true, true);
+
+		ASSERT_THAT(IsFalse(Result.bUnchanged));
+		ASSERT_THAT(IsFalse(Result.CreatedNodes.IsEmpty()));
+	}
+
+	TEST_METHOD(FailedSaveLeavesNoStamp)
+	{
+		using namespace AgentNiagaraGraphImportFixture;
+		UNiagaraScript* Saved = CreateSavedScript(DefaultModulePath);
+		ASSERT_THAT(IsNotNull(Saved));
+		const FString Text = ModuleValueText(*Saved);
+		{
+			const FAgentReadOnlyPackageFile ReadOnly(*TestRunner, *Saved->GetPackage());
+			const FAgentGraphImportResult Failed = FAgentGraphImporter::Import(Saved, Text, true, true);
+			ASSERT_THAT(IsFalse(Failed.bSaved));
+			ASSERT_THAT(IsTrue(HasDiagnostic(Failed, EAgentGraphImportDiagnosticKind::SaveFailed)));
+		}
+
+		const FAgentGraphImportResult Result = FAgentGraphImporter::Import(Saved, Text, true, true);
+
+		ASSERT_THAT(IsFalse(Result.bUnchanged));
+		ASSERT_THAT(IsFalse(Result.CreatedNodes.IsEmpty()));
+		ASSERT_THAT(IsTrue(Result.bSaved));
+	}
+
+	TEST_METHOD(UnsavedImportIsImportedAgainWhenSaved)
+	{
+		using namespace AgentNiagaraGraphImportFixture;
+		UNiagaraScript* Saved = CreateSavedScript(DefaultModulePath);
+		ASSERT_THAT(IsNotNull(Saved));
+		const FString Text = ModuleValueText(*Saved);
+		ASSERT_THAT(IsTrue(FAgentGraphImporter::Import(Saved, Text, true, false).bSucceeded));
+
+		const FAgentGraphImportResult Result = FAgentGraphImporter::Import(Saved, Text, true, true);
+
+		ASSERT_THAT(IsFalse(Result.bUnchanged));
+		ASSERT_THAT(IsFalse(Result.CreatedNodes.IsEmpty()));
+		ASSERT_THAT(IsTrue(Result.bSaved));
+	}
+
+	TEST_METHOD(AppendClearsStampOfReplace)
+	{
+		using namespace AgentNiagaraGraphImportFixture;
+		UNiagaraScript* Saved = CreateSavedScript(DefaultModulePath);
+		ASSERT_THAT(IsNotNull(Saved));
+		const FString Text = ModuleValueText(*Saved);
+		ASSERT_THAT(IsTrue(ImportedCleanlyAndSaved(FAgentGraphImporter::Import(Saved, Text, true, true))));
+		const FAgentGraphImportResult Appended = FAgentGraphImporter::Import(Saved, Text, false, true);
+		ASSERT_THAT(IsFalse(Appended.bUnchanged));
+		ASSERT_THAT(IsFalse(Appended.CreatedNodes.IsEmpty()));
+
+		const FAgentGraphImportResult Result = FAgentGraphImporter::Import(Saved, Text, true, true);
+
+		ASSERT_THAT(IsFalse(Result.bUnchanged));
+		ASSERT_THAT(IsFalse(Result.CreatedNodes.IsEmpty()));
 	}
 };
 

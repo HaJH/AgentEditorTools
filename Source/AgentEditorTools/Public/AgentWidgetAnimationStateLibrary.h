@@ -15,10 +15,10 @@ class AGENTEDITORTOOLS_API UAgentWidgetAnimationStateLibrary : public UBlueprint
 
 public:
 	UFUNCTION(BlueprintCallable, Category = "Agent Editor Tools|Widget Animation State")
-	static FAgentWidgetAnimationStateResult ApplyWidgetAnimationStateFile(const FString& StateFilePath, bool bWrite);
+	static FAgentWidgetAnimationStateResult ApplyWidgetAnimationStateFile(const FString& StateFilePath, bool bWrite, bool bForce = false);
 
 	UFUNCTION(BlueprintCallable, Category = "Agent Editor Tools|Widget Animation State")
-	static FAgentWidgetAnimationStateResult ApplyWidgetAnimationStateJson(const FString& StateJson, bool bWrite);
+	static FAgentWidgetAnimationStateResult ApplyWidgetAnimationStateJson(const FString& StateJson, bool bWrite, bool bForce = false);
 
 	UFUNCTION(BlueprintCallable, Category = "Agent Editor Tools|Widget Animation State")
 	static FAgentWidgetAnimationReadResult ReadWidgetAnimationStateFile(const FString& WidgetBlueprint, const FString& Animation, const FString& OutFilePath);

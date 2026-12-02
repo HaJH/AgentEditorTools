@@ -3,6 +3,7 @@
 #include "AgentMaterialInstanceStateApplier.h"
 
 #include "AgentEditorAssetUtils.h"
+#include "AgentInputStamp.h"
 #include "AgentMaterialInstanceState.h"
 #include "AgentMaterialParameterNames.h"
 #include "Engine/EngineTypes.h"
@@ -36,7 +37,8 @@ static constexpr TCHAR SamplerSwitchNotFoundFormat[] = TEXT("Sampler switch %s l
 static constexpr TCHAR SamplerConflictFormat[] = TEXT("Sampler switch %s is turned %s by %s and %s by %s");
 static constexpr TCHAR CreateFailedFormat[] = TEXT("Creating a material instance constant at '%s' failed");
 static constexpr TCHAR SaveFailedFormat[] = TEXT("Saving package %s failed");
-static constexpr TCHAR SamplerTypePrefix[] = TEXT("SAMPLERTYPE_");
+static constexpr TCHAR StampToolKind[] = TEXT("MaterialInstanceState");
+static constexpr int32 StampFormatVersion = 1;
 static constexpr TCHAR OnText[] = TEXT("on");
 static constexpr TCHAR OffText[] = TEXT("off");
 
@@ -130,13 +132,6 @@ static FString ParameterTypeName(EMaterialParameterType Type)
 	return StaticEnum<EMaterialParameterType>()->GetNameStringByValue(static_cast<int64>(Type));
 }
 
-static FString SamplerTypeName(EMaterialSamplerType SamplerType)
-{
-	FString Name = StaticEnum<EMaterialSamplerType>()->GetNameStringByValue(SamplerType);
-	Name.RemoveFromStart(SamplerTypePrefix, ESearchCase::CaseSensitive);
-	return Name;
-}
-
 static bool ResolveTarget(const FAgentMaterialInstanceState& State, FAgentMaterialInstanceStateResult& Result, FResolvedTarget& OutTarget)
 {
 	if (UObject* InstanceAsset = AgentEditorAssetUtils::LoadAssetAtPath(State.Instance))
@@ -220,7 +215,7 @@ static void CheckTextureWrite(const FAgentMaterialInstanceWrite& Write, int32 Wr
 	});
 	if (!Chosen)
 	{
-		AddDiagnostic(Result, EAgentMaterialInstanceStateDiagnosticKind::UnsupportedSampler, FString::Printf(UnsupportedSamplerFormat, *Texture->GetPathName(), *SamplerTypeName(SamplerType), *Write.Name.ToString()));
+		AddDiagnostic(Result, EAgentMaterialInstanceStateDiagnosticKind::UnsupportedSampler, FString::Printf(UnsupportedSamplerFormat, *Texture->GetPathName(), *FAgentMaterialInstanceState::SamplerTypeName(SamplerType), *Write.Name.ToString()));
 		return;
 	}
 	if (!bAllSwitchesFound)
@@ -302,7 +297,7 @@ static void WriteValues(UMaterialInstanceConstant& Instance, const FAgentMateria
 
 }
 
-FAgentMaterialInstanceStateResult FAgentMaterialInstanceStateApplier::ApplyFile(const FString& StateFilePath, bool bWrite)
+FAgentMaterialInstanceStateResult FAgentMaterialInstanceStateApplier::ApplyFile(const FString& StateFilePath, bool bWrite, bool bForce)
 {
 	using namespace AgentMaterialInstanceStateApplierLocal;
 
@@ -321,10 +316,10 @@ FAgentMaterialInstanceStateResult FAgentMaterialInstanceStateApplier::ApplyFile(
 		Result.Instance = State.Instance;
 		return Finish(Result);
 	}
-	return Apply(State, bWrite);
+	return Apply(State, bWrite, bForce);
 }
 
-FAgentMaterialInstanceStateResult FAgentMaterialInstanceStateApplier::Apply(const FAgentMaterialInstanceState& State, bool bWrite)
+FAgentMaterialInstanceStateResult FAgentMaterialInstanceStateApplier::Apply(const FAgentMaterialInstanceState& State, bool bWrite, bool bForce)
 {
 	using namespace AgentMaterialInstanceStateApplierLocal;
 
@@ -338,7 +333,14 @@ FAgentMaterialInstanceStateResult FAgentMaterialInstanceStateApplier::Apply(cons
 		return Finish(Result);
 	}
 	const FCheckedWrites Checked = CheckWrites(State, *Target.ParameterSource, Result);
-	if (!Result.Diagnostics.IsEmpty() || !bWrite)
+	if (!Result.Diagnostics.IsEmpty())
+	{
+		return Finish(Result);
+	}
+
+	const FString Stamp = AgentInputStamp::Make(StampToolKind, StampFormatVersion, State.ToJson());
+	Result.bUnchanged = Target.Instance && AgentInputStamp::Matches(*Target.Instance, Stamp);
+	if (!bWrite || (Result.bUnchanged && !bForce))
 	{
 		return Finish(Result);
 	}
@@ -367,9 +369,11 @@ FAgentMaterialInstanceStateResult FAgentMaterialInstanceStateApplier::Apply(cons
 		}
 	}
 
+	AgentInputStamp::Write(*Instance, Stamp);
 	Result.bSaved = AgentEditorAssetUtils::SaveAssetPackage(*Instance);
 	if (!Result.bSaved)
 	{
+		AgentInputStamp::Clear(*Instance);
 		AddDiagnostic(Result, EAgentMaterialInstanceStateDiagnosticKind::SaveFailed, FString::Printf(SaveFailedFormat, *Instance->GetPackage()->GetName()));
 	}
 	return Finish(Result);

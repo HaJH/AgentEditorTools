@@ -28,6 +28,7 @@
 #include "Misc/PackageName.h"
 #include "SceneTypes.h"
 #include "Tests/Support/AgentGraphImportT3D.h"
+#include "Tests/Support/AgentReadOnlyPackageFile.h"
 #include "UObject/FindObjectFlags.h"
 #include "UObject/Linker.h"
 #include "UObject/ObjectPtr.h"
@@ -109,6 +110,7 @@ static constexpr TCHAR LateSortingSourceFunctionName[] = TEXT("ZZSourceFunction"
 static constexpr TCHAR DuplicatedFunctionName[] = TEXT("DuplicatedFunction");
 static constexpr TCHAR SavedPackageRoot[] = TEXT("/Temp/AgentGraphImportTests/");
 static constexpr TCHAR ReloadedPackageSuffix[] = TEXT("_Reloaded");
+static constexpr TCHAR StampedFunctionName[] = TEXT("StampedFunction");
 
 static FString ConstantMultiplyNodes()
 {
@@ -349,11 +351,11 @@ TEST_CLASS(AgentGraphImporter, "AgentEditorTools.Unit.GraphImport")
 		return CopyPackage ? FindObject<UMaterialFunction>(CopyPackage, AssetName) : nullptr;
 	}
 
-	void AddMissingEntriesToFunction()
+	void AddMissingEntriesToFunction(UMaterialFunction& Target)
 	{
-		UMaterialExpression* Deleted = UMaterialEditingLibrary::CreateMaterialExpressionInFunction(Function.Get(), UMaterialExpressionConstant::StaticClass());
+		UMaterialExpression* Deleted = UMaterialEditingLibrary::CreateMaterialExpressionInFunction(&Target, UMaterialExpressionConstant::StaticClass());
 		Deleted->MarkAsGarbage();
-		FMaterialExpressionCollection& Collection = Function->GetExpressionCollection();
+		FMaterialExpressionCollection& Collection = Target.GetExpressionCollection();
 		Collection.Expressions.Add(nullptr);
 		Collection.EditorComments.Add(nullptr);
 	}
@@ -706,7 +708,7 @@ TEST_CLASS(AgentGraphImporter, "AgentEditorTools.Unit.GraphImport")
 	TEST_METHOD(ReplaceDropsMissingEntriesAndReportsThem)
 	{
 		ASSERT_THAT(IsTrue(FAgentGraphImporter::Import(Function.Get(), FunctionInputOutputNodes(), false, false).bSucceeded));
-		AddMissingEntriesToFunction();
+		AddMissingEntriesToFunction(*Function);
 
 		const FAgentGraphImportResult Result = FAgentGraphImporter::Import(Function.Get(), FunctionInputOutputNodes(), true, false);
 
@@ -720,7 +722,7 @@ TEST_CLASS(AgentGraphImporter, "AgentEditorTools.Unit.GraphImport")
 	{
 		ASSERT_THAT(IsTrue(FAgentGraphImporter::Import(Function.Get(), FunctionInputOutputNodes(), false, false).bSucceeded));
 		const TArray<TObjectPtr<UMaterialExpression>> LiveExpressions(Function->GetExpressions());
-		AddMissingEntriesToFunction();
+		AddMissingEntriesToFunction(*Function);
 
 		const FAgentGraphImportResult Result = FAgentGraphImporter::Import(Function.Get(), FunctionInputOutputNodes(), false, false);
 
@@ -733,6 +735,119 @@ TEST_CLASS(AgentGraphImporter, "AgentEditorTools.Unit.GraphImport")
 			return Function->GetExpressions().Contains(Expression);
 		})));
 		ASSERT_THAT(IsTrue(Function->GetEditorComments().IsEmpty()));
+	}
+
+	UMaterialFunction* CreateSavedFunction()
+	{
+		UPackage* Package = CreateSavedPackage(SavedPackageRoot + FGuid::NewGuid().ToString());
+		return NewObject<UMaterialFunction>(Package, StampedFunctionName, RF_Public | RF_Standalone);
+	}
+
+	static bool ImportedCleanlyAndSaved(const FAgentGraphImportResult& Result)
+	{
+		return Result.bSucceeded && Result.Diagnostics.IsEmpty() && Result.bSaved && !Result.CreatedNodes.IsEmpty();
+	}
+
+	TEST_METHOD(SameReplaceInputTwiceIsUnchangedAndKeepsExpressions)
+	{
+		UMaterialFunction* Saved = CreateSavedFunction();
+		const FString Text = FunctionInputOutputNodes();
+		ASSERT_THAT(IsTrue(ImportedCleanlyAndSaved(FAgentGraphImporter::Import(Saved, Text, true, true))));
+		const TArray<TObjectPtr<UMaterialExpression>> Expressions(Saved->GetExpressions());
+
+		const FAgentGraphImportResult Result = FAgentGraphImporter::Import(Saved, Text, true, true);
+
+		ASSERT_THAT(IsTrue(Result.bSucceeded));
+		ASSERT_THAT(IsTrue(Result.bUnchanged));
+		ASSERT_THAT(IsTrue(Result.CreatedNodes.IsEmpty()));
+		ASSERT_THAT(IsFalse(Result.bSaved));
+		ASSERT_THAT(IsTrue(TArray<TObjectPtr<UMaterialExpression>>(Saved->GetExpressions()) == Expressions));
+	}
+
+	TEST_METHOD(ChangedReplaceInputImports)
+	{
+		UMaterialFunction* Saved = CreateSavedFunction();
+		ASSERT_THAT(IsTrue(ImportedCleanlyAndSaved(FAgentGraphImporter::Import(Saved, FunctionInputOutputNodes(), true, true))));
+
+		const FAgentGraphImportResult Result = FAgentGraphImporter::Import(Saved, FunctionInputOutputNodes(RenamedFunctionInputProperties, RenamedFunctionOutputProperties), true, true);
+
+		ASSERT_THAT(IsFalse(Result.bUnchanged));
+		ASSERT_THAT(IsFalse(Result.CreatedNodes.IsEmpty()));
+		ASSERT_THAT(IsTrue(Result.bSaved));
+	}
+
+	TEST_METHOD(ForceImportsSameReplaceInput)
+	{
+		UMaterialFunction* Saved = CreateSavedFunction();
+		const FString Text = FunctionInputOutputNodes();
+		ASSERT_THAT(IsTrue(ImportedCleanlyAndSaved(FAgentGraphImporter::Import(Saved, Text, true, true))));
+
+		const FAgentGraphImportResult Result = FAgentGraphImporter::Import(Saved, Text, true, true, true);
+
+		ASSERT_THAT(IsTrue(Result.bUnchanged));
+		ASSERT_THAT(IsFalse(Result.CreatedNodes.IsEmpty()));
+		ASSERT_THAT(IsTrue(Result.bSaved));
+	}
+
+	TEST_METHOD(ImportWithDiagnosticLeavesNoStamp)
+	{
+		UMaterialFunction* Saved = CreateSavedFunction();
+		const FString Text = FunctionInputOutputNodes();
+		AddMissingEntriesToFunction(*Saved);
+		const FAgentGraphImportResult First = FAgentGraphImporter::Import(Saved, Text, true, true);
+		ASSERT_THAT(IsTrue(First.bSaved));
+		ASSERT_THAT(IsTrue(AgentGraphImportT3D::HasDiagnostic(First, EAgentGraphImportDiagnosticKind::MissingEntries)));
+
+		const FAgentGraphImportResult Result = FAgentGraphImporter::Import(Saved, Text, true, true);
+
+		ASSERT_THAT(IsFalse(Result.bUnchanged));
+		ASSERT_THAT(IsFalse(Result.CreatedNodes.IsEmpty()));
+	}
+
+	TEST_METHOD(FailedSaveLeavesNoStamp)
+	{
+		UMaterialFunction* Saved = CreateSavedFunction();
+		const FString Text = FunctionInputOutputNodes();
+		{
+			const FAgentReadOnlyPackageFile ReadOnly(*TestRunner, *Saved->GetPackage());
+			const FAgentGraphImportResult Failed = FAgentGraphImporter::Import(Saved, Text, true, true);
+			ASSERT_THAT(IsFalse(Failed.bSaved));
+			ASSERT_THAT(IsTrue(AgentGraphImportT3D::HasDiagnostic(Failed, EAgentGraphImportDiagnosticKind::SaveFailed)));
+		}
+
+		const FAgentGraphImportResult Result = FAgentGraphImporter::Import(Saved, Text, true, true);
+
+		ASSERT_THAT(IsFalse(Result.bUnchanged));
+		ASSERT_THAT(IsFalse(Result.CreatedNodes.IsEmpty()));
+		ASSERT_THAT(IsTrue(Result.bSaved));
+	}
+
+	TEST_METHOD(UnsavedImportIsImportedAgainWhenSaved)
+	{
+		UMaterialFunction* Saved = CreateSavedFunction();
+		const FString Text = FunctionInputOutputNodes();
+		ASSERT_THAT(IsTrue(FAgentGraphImporter::Import(Saved, Text, true, false).bSucceeded));
+
+		const FAgentGraphImportResult Result = FAgentGraphImporter::Import(Saved, Text, true, true);
+
+		ASSERT_THAT(IsFalse(Result.bUnchanged));
+		ASSERT_THAT(IsFalse(Result.CreatedNodes.IsEmpty()));
+		ASSERT_THAT(IsTrue(Result.bSaved));
+	}
+
+	TEST_METHOD(AppendClearsStampOfReplace)
+	{
+		UMaterialFunction* Saved = CreateSavedFunction();
+		const FString Text = FunctionInputOutputNodes();
+		ASSERT_THAT(IsTrue(ImportedCleanlyAndSaved(FAgentGraphImporter::Import(Saved, Text, true, true))));
+		const FAgentGraphImportResult Appended = FAgentGraphImporter::Import(Saved, Text, false, true);
+		ASSERT_THAT(IsFalse(Appended.bUnchanged));
+		ASSERT_THAT(IsFalse(Appended.CreatedNodes.IsEmpty()));
+
+		const FAgentGraphImportResult Result = FAgentGraphImporter::Import(Saved, Text, true, true);
+
+		ASSERT_THAT(IsFalse(Result.bUnchanged));
+		ASSERT_THAT(IsFalse(Result.CreatedNodes.IsEmpty()));
 	}
 };
 

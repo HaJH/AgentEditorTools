@@ -8,6 +8,7 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonTypes.h"
+#include "Serialization/JsonWriter.h"
 #include "UObject/Class.h"
 #include "UObject/ReflectedTypeAccessors.h"
 
@@ -239,6 +240,66 @@ static void ParseWrite(const FJsonValue& WriteValue, const FString& Where, FAgen
 	OutState.Writes.Add(MoveTemp(Write));
 }
 
+static const TCHAR* KindName(EAgentMaterialInstanceWriteKind Kind)
+{
+	for (const FKindName& Entry : KindNames)
+	{
+		if (Entry.Kind == Kind)
+		{
+			return Entry.Name;
+		}
+	}
+	checkNoEntry();
+	return nullptr;
+}
+
+static TSharedRef<FJsonValue> ValueToJson(const FAgentMaterialInstanceWrite& Write)
+{
+	switch (Write.Kind)
+	{
+	case EAgentMaterialInstanceWriteKind::Switch:
+		return MakeShared<FJsonValueBoolean>(Write.bSwitchValue);
+	case EAgentMaterialInstanceWriteKind::Scalar:
+		return MakeShared<FJsonValueNumber>(Write.ScalarValue);
+	case EAgentMaterialInstanceWriteKind::Vector:
+		return MakeShared<FJsonValueArray>(TArray<TSharedPtr<FJsonValue>>{
+			MakeShared<FJsonValueNumber>(Write.VectorValue.R),
+			MakeShared<FJsonValueNumber>(Write.VectorValue.G),
+			MakeShared<FJsonValueNumber>(Write.VectorValue.B),
+			MakeShared<FJsonValueNumber>(Write.VectorValue.A) });
+	case EAgentMaterialInstanceWriteKind::Texture:
+		return MakeShared<FJsonValueString>(Write.TexturePath);
+	}
+	checkNoEntry();
+	return MakeShared<FJsonValueNull>();
+}
+
+static TSharedRef<FJsonValue> WriteToJson(const FAgentMaterialInstanceWrite& Write)
+{
+	const TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
+	Object->SetStringField(NameKey, Write.Name.ToString());
+	Object->SetStringField(KindKey, KindName(Write.Kind));
+	Object->SetField(ValueKey, ValueToJson(Write));
+	if (Write.bHasSamplers)
+	{
+		const TSharedRef<FJsonObject> Samplers = MakeShared<FJsonObject>();
+		for (const FAgentMaterialInstanceSamplerSwitch& Sampler : Write.Samplers)
+		{
+			const FString SamplerName = FAgentMaterialInstanceState::SamplerTypeName(Sampler.SamplerType);
+			if (Sampler.Switch.IsNone())
+			{
+				Samplers->SetField(SamplerName, MakeShared<FJsonValueNull>());
+			}
+			else
+			{
+				Samplers->SetStringField(SamplerName, Sampler.Switch.ToString());
+			}
+		}
+		Object->SetObjectField(SamplersKey, Samplers);
+	}
+	return MakeShared<FJsonValueObject>(Object);
+}
+
 }
 
 bool FAgentMaterialInstanceState::ParseJson(const FString& JsonText, FAgentMaterialInstanceState& OutState, TArray<FAgentMaterialInstanceStateDiagnostic>& OutDiagnostics)
@@ -277,4 +338,37 @@ bool FAgentMaterialInstanceState::ParseJson(const FString& JsonText, FAgentMater
 	}
 
 	return OutDiagnostics.Num() == InitialDiagnostics;
+}
+
+FString FAgentMaterialInstanceState::SamplerTypeName(EMaterialSamplerType SamplerType)
+{
+	FString Name = StaticEnum<EMaterialSamplerType>()->GetNameStringByValue(SamplerType);
+	Name.RemoveFromStart(AgentMaterialInstanceStateLocal::SamplerTypePrefix, ESearchCase::CaseSensitive);
+	return Name;
+}
+
+FString FAgentMaterialInstanceState::ToJson() const
+{
+	using namespace AgentMaterialInstanceStateLocal;
+
+	const TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+	Root->SetStringField(LabelKey, Label);
+	Root->SetStringField(InstanceKey, Instance);
+	if (!Parent.IsEmpty())
+	{
+		Root->SetStringField(ParentKey, Parent);
+	}
+	Root->SetBoolField(CreateKey, bCreate);
+
+	TArray<TSharedPtr<FJsonValue>> WriteValues;
+	for (const FAgentMaterialInstanceWrite& Write : Writes)
+	{
+		WriteValues.Add(WriteToJson(Write));
+	}
+	Root->SetArrayField(WritesKey, WriteValues);
+
+	FString Json;
+	const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Json);
+	verify(FJsonSerializer::Serialize(Root, Writer));
+	return Json;
 }

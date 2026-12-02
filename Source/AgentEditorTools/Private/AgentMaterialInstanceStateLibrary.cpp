@@ -12,9 +12,9 @@ static constexpr TCHAR JsonConversionFailedFormat[] = TEXT("Converting the mater
 
 }
 
-FAgentMaterialInstanceStateResult UAgentMaterialInstanceStateLibrary::ApplyStateFile(const FString& StateFilePath, bool bWrite)
+FAgentMaterialInstanceStateResult UAgentMaterialInstanceStateLibrary::ApplyStateFile(const FString& StateFilePath, bool bWrite, bool bForce)
 {
-	return FAgentMaterialInstanceStateApplier::ApplyFile(StateFilePath, bWrite);
+	return FAgentMaterialInstanceStateApplier::ApplyFile(StateFilePath, bWrite, bForce);
 }
 
 FString UAgentMaterialInstanceStateLibrary::MaterialInstanceStateResultToJson(const FAgentMaterialInstanceStateResult& Result)

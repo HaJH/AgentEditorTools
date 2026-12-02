@@ -22,6 +22,8 @@ static constexpr TCHAR ValidState[] = TEXT(R"({
 	]
 })");
 
+static constexpr TCHAR ReorderedValidState[] = TEXT(R"({"writes":[{"kind":"switch","value":true,"name":"bFlag"},{"value":0.5,"name":"Amount","kind":"scalar"},{"kind":"vector","name":"Tint","value":[1,0.5,0.25,1]},{"samplers":{"Color":null,"Masks":"bNoise_Masks"},"value":"/Temp/ParserTest/T_X.T_X","kind":"texture","name":"Noise"}],"create":true,"parent":"/Temp/ParserTest/M_X.M_X","instance":"/Temp/ParserTest/MI_X.MI_X","label":"Parser test"})");
+
 static constexpr TCHAR UnknownKindState[] = TEXT(R"({
 	"label": "Parser test",
 	"instance": "/Temp/ParserTest/MI_X.MI_X",
@@ -49,6 +51,44 @@ static bool HasOnlyInvalidState(const TArray<FAgentMaterialInstanceStateDiagnost
 	{
 		return Diagnostic.Kind != EAgentMaterialInstanceStateDiagnosticKind::InvalidState;
 	});
+}
+
+static bool SamplersMatch(const TArray<FAgentMaterialInstanceSamplerSwitch>& A, const TArray<FAgentMaterialInstanceSamplerSwitch>& B)
+{
+	if (A.Num() != B.Num())
+	{
+		return false;
+	}
+	for (int32 Index = 0; Index < A.Num(); ++Index)
+	{
+		if (A[Index].SamplerType != B[Index].SamplerType || A[Index].Switch != B[Index].Switch)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+static bool WritesMatch(const FAgentMaterialInstanceWrite& A, const FAgentMaterialInstanceWrite& B)
+{
+	return A.Name == B.Name && A.Kind == B.Kind && A.bSwitchValue == B.bSwitchValue && A.ScalarValue == B.ScalarValue
+		&& A.VectorValue == B.VectorValue && A.TexturePath == B.TexturePath && A.bHasSamplers == B.bHasSamplers && SamplersMatch(A.Samplers, B.Samplers);
+}
+
+static bool StatesMatch(const FAgentMaterialInstanceState& A, const FAgentMaterialInstanceState& B)
+{
+	if (A.Label != B.Label || A.Instance != B.Instance || A.Parent != B.Parent || A.bCreate != B.bCreate || A.Writes.Num() != B.Writes.Num())
+	{
+		return false;
+	}
+	for (int32 Index = 0; Index < A.Writes.Num(); ++Index)
+	{
+		if (!WritesMatch(A.Writes[Index], B.Writes[Index]))
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 TEST_CLASS(MaterialInstanceStateParser, "AgentEditorTools.Unit.MaterialInstanceState")
@@ -90,6 +130,29 @@ TEST_CLASS(MaterialInstanceStateParser, "AgentEditorTools.Unit.MaterialInstanceS
 
 		ASSERT_THAT(IsFalse(FAgentMaterialInstanceState::ParseJson(ValueTypeMismatchState, State, Diagnostics)));
 		ASSERT_THAT(IsTrue(HasOnlyInvalidState(Diagnostics)));
+	}
+
+	TEST_METHOD(ToJsonIgnoresKeyOrderAndWhitespace)
+	{
+		FAgentMaterialInstanceState Spaced;
+		FAgentMaterialInstanceState Reordered;
+		TArray<FAgentMaterialInstanceStateDiagnostic> Diagnostics;
+
+		ASSERT_THAT(IsTrue(FAgentMaterialInstanceState::ParseJson(ValidState, Spaced, Diagnostics)));
+		ASSERT_THAT(IsTrue(FAgentMaterialInstanceState::ParseJson(ReorderedValidState, Reordered, Diagnostics)));
+		ASSERT_THAT(AreEqual(Spaced.ToJson(), Reordered.ToJson()));
+	}
+
+	TEST_METHOD(ParsingToJsonGivesSameState)
+	{
+		FAgentMaterialInstanceState State;
+		FAgentMaterialInstanceState RoundTripped;
+		TArray<FAgentMaterialInstanceStateDiagnostic> Diagnostics;
+
+		ASSERT_THAT(IsTrue(FAgentMaterialInstanceState::ParseJson(ValidState, State, Diagnostics)));
+		ASSERT_THAT(IsTrue(FAgentMaterialInstanceState::ParseJson(State.ToJson(), RoundTripped, Diagnostics)));
+		ASSERT_THAT(IsTrue(Diagnostics.IsEmpty()));
+		ASSERT_THAT(IsTrue(StatesMatch(State, RoundTripped)));
 	}
 };
 

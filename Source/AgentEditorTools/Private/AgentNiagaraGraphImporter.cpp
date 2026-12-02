@@ -3,6 +3,7 @@
 #include "AgentNiagaraGraphImporter.h"
 
 #include "AgentGraphImportCommon.h"
+#include "AgentInputStamp.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "EdGraph/EdGraph.h"
@@ -464,7 +465,7 @@ static void CompileAffectedScripts(const TArray<UNiagaraScript*>& AffectedScript
 
 }
 
-FAgentGraphImportResult FAgentNiagaraGraphImporter::Import(UNiagaraScript& Script, const FString& Text, bool bReplace, bool bSave, FAgentGraphImportResult& Result)
+FAgentGraphImportResult FAgentNiagaraGraphImporter::Import(UNiagaraScript& Script, const FString& Text, bool bReplace, bool bSave, bool bForce, FAgentGraphImportResult& Result)
 {
 	using namespace AgentNiagaraGraphImporterLocal;
 
@@ -477,6 +478,12 @@ FAgentGraphImportResult FAgentNiagaraGraphImporter::Import(UNiagaraScript& Scrip
 	UObject* TopLevelAsset = Script.GetOutermostObject();
 	check(TopLevelAsset);
 	if (AgentGraphImportCommon::RejectIfEditorOpen(*TopLevelAsset, Result))
+	{
+		return Finish(Result);
+	}
+
+	const FString Stamp = AgentGraphImportCommon::MakeInputStamp(Text);
+	if (AgentGraphImportCommon::SkipIfUnchanged(Script, Stamp, bReplace, bForce, Result))
 	{
 		return Finish(Result);
 	}
@@ -502,6 +509,7 @@ FAgentGraphImportResult FAgentNiagaraGraphImporter::Import(UNiagaraScript& Scrip
 	check(Graph);
 	const TArray<TObjectPtr<UEdGraphNode>> PreviousNodes(Graph->Nodes);
 
+	AgentInputStamp::Clear(Script);
 	TSet<UEdGraphNode*> PastedNodes;
 	FEdGraphUtilities::ImportNodesFromText(Graph, NodeText, PastedNodes);
 	if (PastedNodes.IsEmpty())
@@ -546,7 +554,7 @@ FAgentGraphImportResult FAgentNiagaraGraphImporter::Import(UNiagaraScript& Scrip
 	CompileAffectedScripts(CollectAffectedScripts(Script, ScriptsWithRefreshedNodes), Result);
 
 	TopLevelAsset->MarkPackageDirty();
-	AgentGraphImportCommon::SaveIfRequested(*TopLevelAsset, bSave, Result);
+	AgentGraphImportCommon::SaveAndStampIfRequested(*TopLevelAsset, Script, Stamp, bReplace, bSave, Result);
 
 	return Finish(Result);
 }

@@ -54,6 +54,9 @@ struct FAgentMaterialInstanceStateResult
 	bool bCreated = false;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Agent Material Instance State")
+	bool bUnchanged = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Agent Material Instance State")
 	bool bWritten = false;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Agent Material Instance State")

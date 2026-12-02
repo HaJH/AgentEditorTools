@@ -3,6 +3,7 @@
 #include "AgentGraphImportCommon.h"
 
 #include "AgentEditorAssetUtils.h"
+#include "AgentInputStamp.h"
 #include "Containers/Map.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
@@ -27,6 +28,8 @@ static constexpr TCHAR UnmatchedRootPinFormat[] = TEXT("The target root has no p
 static constexpr TCHAR UnresolvedRootLinkFormat[] = TEXT("Root pin '%s' links to pin %s, which is not among the imported nodes");
 static constexpr TCHAR EditorOpenFormat[] = TEXT("An asset editor for %s is open");
 static constexpr TCHAR SaveFailedFormat[] = TEXT("Saving package %s failed");
+static constexpr TCHAR StampToolKind[] = TEXT("GraphImport");
+static constexpr int32 StampFormatVersion = 1;
 
 static bool IsErrorKind(EAgentGraphImportDiagnosticKind Kind)
 {
@@ -193,8 +196,28 @@ bool AgentGraphImportCommon::RejectIfEditorOpen(UObject& Asset, FAgentGraphImpor
 	return true;
 }
 
-void AgentGraphImportCommon::SaveIfRequested(UObject& Asset, bool bSave, FAgentGraphImportResult& Result)
+FString AgentGraphImportCommon::MakeInputStamp(const FString& Text)
 {
+	return AgentInputStamp::Make(AgentGraphImportCommonLocal::StampToolKind, AgentGraphImportCommonLocal::StampFormatVersion, Text);
+}
+
+bool AgentGraphImportCommon::SkipIfUnchanged(const UObject& StampTarget, const FString& Stamp, bool bReplace, bool bForce, FAgentGraphImportResult& Result)
+{
+	Result.bUnchanged = bReplace && AgentInputStamp::Matches(StampTarget, Stamp);
+	return Result.bUnchanged && !bForce;
+}
+
+void AgentGraphImportCommon::SaveAndStampIfRequested(UObject& Asset, UObject& StampTarget, const FString& Stamp, bool bReplace, bool bSave, FAgentGraphImportResult& Result)
+{
+	const bool bStamp = bReplace && bSave && Result.Diagnostics.IsEmpty();
+	if (bStamp)
+	{
+		AgentInputStamp::Write(StampTarget, Stamp);
+	}
+	else
+	{
+		AgentInputStamp::Clear(StampTarget);
+	}
 	if (!bSave)
 	{
 		return;
@@ -202,6 +225,7 @@ void AgentGraphImportCommon::SaveIfRequested(UObject& Asset, bool bSave, FAgentG
 	Result.bSaved = AgentEditorAssetUtils::SaveAssetPackage(Asset);
 	if (!Result.bSaved)
 	{
+		AgentInputStamp::Clear(StampTarget);
 		AddDiagnostic(Result, EAgentGraphImportDiagnosticKind::SaveFailed, FString::Printf(AgentGraphImportCommonLocal::SaveFailedFormat, *Asset.GetPackage()->GetName()));
 	}
 }

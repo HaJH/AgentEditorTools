@@ -52,6 +52,9 @@ struct FAgentGraphImportResult
 	FString Asset;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Agent Graph Import")
+	bool bUnchanged = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Agent Graph Import")
 	TArray<FString> CreatedNodes;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Agent Graph Import")

@@ -3,6 +3,7 @@
 #include "AgentWidgetAnimationStateApplier.h"
 
 #include "AgentEditorAssetUtils.h"
+#include "AgentInputStamp.h"
 #include "AgentWidgetAnimationState.h"
 #include "AgentWidgetAnimationTrackKind.h"
 #include "Animation/WidgetAnimation.h"
@@ -52,6 +53,8 @@ static constexpr TCHAR CompileErrorFormat[] = TEXT("%s failed to compile: %s");
 static constexpr TCHAR CompileMessageSeparator[] = TEXT(" | ");
 static constexpr TCHAR SaveFailedFormat[] = TEXT("Saving package %s failed");
 static constexpr TCHAR UnknownKindFormat[] = TEXT("Track kind '%s' has no registered kind");
+static constexpr TCHAR StampToolKind[] = TEXT("WidgetAnimationState");
+static constexpr int32 StampFormatVersion = 1;
 static constexpr TCHAR TickResolutionChangedFormat[] = TEXT("The new movie scene of %s ticks at %s, not at the %s it was checked against");
 
 struct FResolvedWidget
@@ -391,7 +394,7 @@ static void Compile(UWidgetBlueprint& Blueprint, FAgentWidgetAnimationStateResul
 
 }
 
-FAgentWidgetAnimationStateResult FAgentWidgetAnimationStateApplier::ApplyFile(const FString& StateFilePath, bool bWrite)
+FAgentWidgetAnimationStateResult FAgentWidgetAnimationStateApplier::ApplyFile(const FString& StateFilePath, bool bWrite, bool bForce)
 {
 	using namespace AgentWidgetAnimationStateApplierLocal;
 
@@ -402,10 +405,10 @@ FAgentWidgetAnimationStateResult FAgentWidgetAnimationStateApplier::ApplyFile(co
 		AddDiagnostic(Result, EAgentWidgetAnimationStateDiagnosticKind::FileReadFailed, FString::Printf(FileReadFailedFormat, *StateFilePath));
 		return Finish(Result);
 	}
-	return ApplyJson(Text, bWrite);
+	return ApplyJson(Text, bWrite, bForce);
 }
 
-FAgentWidgetAnimationStateResult FAgentWidgetAnimationStateApplier::ApplyJson(const FString& StateJson, bool bWrite)
+FAgentWidgetAnimationStateResult FAgentWidgetAnimationStateApplier::ApplyJson(const FString& StateJson, bool bWrite, bool bForce)
 {
 	using namespace AgentWidgetAnimationStateApplierLocal;
 
@@ -418,10 +421,10 @@ FAgentWidgetAnimationStateResult FAgentWidgetAnimationStateApplier::ApplyJson(co
 		Result.Animation = State.Animation;
 		return Finish(Result);
 	}
-	return Apply(State, bWrite);
+	return Apply(State, bWrite, bForce);
 }
 
-FAgentWidgetAnimationStateResult FAgentWidgetAnimationStateApplier::Apply(const FAgentWidgetAnimationState& State, bool bWrite)
+FAgentWidgetAnimationStateResult FAgentWidgetAnimationStateApplier::Apply(const FAgentWidgetAnimationState& State, bool bWrite, bool bForce)
 {
 	using namespace AgentWidgetAnimationStateApplierLocal;
 
@@ -468,7 +471,14 @@ FAgentWidgetAnimationStateResult FAgentWidgetAnimationStateApplier::Apply(const 
 	}
 	CheckBoundAnimations(*Blueprint, AnimationName, Result);
 
-	if (HasError(Result) || !bWrite)
+	if (HasError(Result))
+	{
+		return Finish(Result);
+	}
+
+	const FString Stamp = AgentInputStamp::Make(StampToolKind, StampFormatVersion, State.ToJson());
+	Result.bUnchanged = Animation && AgentInputStamp::Matches(*Animation, Stamp);
+	if (!bWrite || (Result.bUnchanged && !bForce))
 	{
 		return Finish(Result);
 	}
@@ -488,9 +498,18 @@ FAgentWidgetAnimationStateResult FAgentWidgetAnimationStateApplier::Apply(const 
 
 	Compile(*Blueprint, Result);
 
+	if (Result.Diagnostics.IsEmpty())
+	{
+		AgentInputStamp::Write(*Animation, Stamp);
+	}
+	else
+	{
+		AgentInputStamp::Clear(*Animation);
+	}
 	Result.bSaved = AgentEditorAssetUtils::SaveAssetPackage(*Blueprint);
 	if (!Result.bSaved)
 	{
+		AgentInputStamp::Clear(*Animation);
 		AddDiagnostic(Result, EAgentWidgetAnimationStateDiagnosticKind::SaveFailed, FString::Printf(SaveFailedFormat, *Blueprint->GetPackage()->GetName()));
 	}
 	return Finish(Result);

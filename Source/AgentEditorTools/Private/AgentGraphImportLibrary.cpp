@@ -12,14 +12,14 @@ static constexpr TCHAR JsonConversionFailedFormat[] = TEXT("Converting the graph
 
 }
 
-FAgentGraphImportResult UAgentGraphImportLibrary::ImportGraphText(UObject* Asset, const FString& Text, bool bReplace, bool bSave)
+FAgentGraphImportResult UAgentGraphImportLibrary::ImportGraphText(UObject* Asset, const FString& Text, bool bReplace, bool bSave, bool bForce)
 {
-	return FAgentGraphImporter::Import(Asset, Text, bReplace, bSave);
+	return FAgentGraphImporter::Import(Asset, Text, bReplace, bSave, bForce);
 }
 
-FAgentGraphImportResult UAgentGraphImportLibrary::ImportGraphFile(const FString& AssetPath, const FString& T3DFilePath, bool bReplace, bool bSave)
+FAgentGraphImportResult UAgentGraphImportLibrary::ImportGraphFile(const FString& AssetPath, const FString& T3DFilePath, bool bReplace, bool bSave, bool bForce)
 {
-	return FAgentGraphImporter::ImportFile(AssetPath, T3DFilePath, bReplace, bSave);
+	return FAgentGraphImporter::ImportFile(AssetPath, T3DFilePath, bReplace, bSave, bForce);
 }
 
 FString UAgentGraphImportLibrary::GraphImportResultToJson(const FAgentGraphImportResult& Result)

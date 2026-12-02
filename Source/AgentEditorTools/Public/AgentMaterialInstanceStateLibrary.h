@@ -15,7 +15,7 @@ class AGENTEDITORTOOLS_API UAgentMaterialInstanceStateLibrary : public UBlueprin
 
 public:
 	UFUNCTION(BlueprintCallable, Category = "Agent Editor Tools|Material Instance State")
-	static FAgentMaterialInstanceStateResult ApplyStateFile(const FString& StateFilePath, bool bWrite);
+	static FAgentMaterialInstanceStateResult ApplyStateFile(const FString& StateFilePath, bool bWrite, bool bForce = false);
 
 	UFUNCTION(BlueprintCallable, Category = "Agent Editor Tools|Material Instance State")
 	static FString MaterialInstanceStateResultToJson(const FAgentMaterialInstanceStateResult& Result);

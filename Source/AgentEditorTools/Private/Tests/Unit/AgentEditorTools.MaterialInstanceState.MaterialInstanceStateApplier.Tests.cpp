@@ -23,6 +23,7 @@
 #include "Misc/Guid.h"
 #include "Misc/PackageName.h"
 #include "Templates/SubclassOf.h"
+#include "Tests/Support/AgentReadOnlyPackageFile.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
@@ -304,6 +305,105 @@ TEST_CLASS(MaterialInstanceStateApplier, "AgentEditorTools.Unit.MaterialInstance
 		ASSERT_THAT(IsFalse(Result.bSucceeded));
 		ASSERT_THAT(IsTrue(HasDiagnostic(Result, EAgentMaterialInstanceStateDiagnosticKind::SamplerConflict)));
 		ASSERT_THAT(IsFalse(Result.bWritten));
+	}
+
+	bool ApplyAndOverrideScalarB(const FAgentMaterialInstanceState& State)
+	{
+		const FAgentMaterialInstanceStateResult First = FAgentMaterialInstanceStateApplier::Apply(State, true);
+		Instance->SetScalarParameterValueEditorOnly(FMaterialParameterInfo(ScalarB), ScalarBValue);
+		return First.bSaved && !First.bUnchanged;
+	}
+
+	TEST_METHOD(SameInputTwiceIsUnchangedAndLeavesOverrides)
+	{
+		const FAgentMaterialInstanceState State = MakeState({ ScalarWrite(ScalarA, ScalarAValue) });
+		ASSERT_THAT(IsTrue(ApplyAndOverrideScalarB(State)));
+
+		const FAgentMaterialInstanceStateResult Result = FAgentMaterialInstanceStateApplier::Apply(State, true);
+
+		float Value = 0.0f;
+		ASSERT_THAT(IsTrue(Result.bSucceeded));
+		ASSERT_THAT(IsTrue(Result.bUnchanged));
+		ASSERT_THAT(IsFalse(Result.bWritten));
+		ASSERT_THAT(IsFalse(Result.bSaved));
+		ASSERT_THAT(IsTrue(HasScalarOverride(ScalarB, Value)));
+		ASSERT_THAT(IsTrue(HasScalarOverride(ScalarA, Value)));
+	}
+
+	TEST_METHOD(ChangedInputWrites)
+	{
+		ASSERT_THAT(IsTrue(ApplyAndOverrideScalarB(MakeState({ ScalarWrite(ScalarA, ScalarAValue) }))));
+
+		const FAgentMaterialInstanceStateResult Result = FAgentMaterialInstanceStateApplier::Apply(MakeState({ ScalarWrite(ScalarA, ScalarBValue) }), true);
+
+		float Value = 0.0f;
+		ASSERT_THAT(IsFalse(Result.bUnchanged));
+		ASSERT_THAT(IsTrue(Result.bWritten));
+		ASSERT_THAT(IsTrue(Result.bSaved));
+		ASSERT_THAT(IsFalse(HasScalarOverride(ScalarB, Value)));
+		ASSERT_THAT(IsTrue(HasScalarOverride(ScalarA, Value)));
+		ASSERT_THAT(IsNear(ScalarBValue, Value, KINDA_SMALL_NUMBER));
+	}
+
+	TEST_METHOD(ForceWritesSameInput)
+	{
+		const FAgentMaterialInstanceState State = MakeState({ ScalarWrite(ScalarA, ScalarAValue) });
+		ASSERT_THAT(IsTrue(ApplyAndOverrideScalarB(State)));
+
+		const FAgentMaterialInstanceStateResult Result = FAgentMaterialInstanceStateApplier::Apply(State, true, true);
+
+		float Value = 0.0f;
+		ASSERT_THAT(IsTrue(Result.bUnchanged));
+		ASSERT_THAT(IsTrue(Result.bWritten));
+		ASSERT_THAT(IsTrue(Result.bSaved));
+		ASSERT_THAT(IsFalse(HasScalarOverride(ScalarB, Value)));
+	}
+
+	TEST_METHOD(CheckOnlyReportsUnchangedAndLeavesOverrides)
+	{
+		const FAgentMaterialInstanceState State = MakeState({ ScalarWrite(ScalarA, ScalarAValue) });
+		ASSERT_THAT(IsTrue(ApplyAndOverrideScalarB(State)));
+
+		const FAgentMaterialInstanceStateResult Result = FAgentMaterialInstanceStateApplier::Apply(State, false);
+
+		float Value = 0.0f;
+		ASSERT_THAT(IsTrue(Result.bSucceeded));
+		ASSERT_THAT(IsTrue(Result.bUnchanged));
+		ASSERT_THAT(IsFalse(Result.bWritten));
+		ASSERT_THAT(IsFalse(Result.bSaved));
+		ASSERT_THAT(IsTrue(HasScalarOverride(ScalarB, Value)));
+	}
+
+	TEST_METHOD(RejectedInputLeavesNoStamp)
+	{
+		const FAgentMaterialInstanceState State = MakeState({ ScalarWrite(MissingParameter, ScalarAValue) });
+		ASSERT_THAT(IsTrue(HasDiagnostic(FAgentMaterialInstanceStateApplier::Apply(State, true), EAgentMaterialInstanceStateDiagnosticKind::UnknownParameter)));
+		AddParameter(UMaterialExpressionScalarParameter::StaticClass(), MissingParameter);
+		Material->UpdateCachedExpressionData();
+
+		const FAgentMaterialInstanceStateResult Result = FAgentMaterialInstanceStateApplier::Apply(State, true);
+
+		ASSERT_THAT(IsTrue(Result.bSucceeded));
+		ASSERT_THAT(IsFalse(Result.bUnchanged));
+		ASSERT_THAT(IsTrue(Result.bWritten));
+	}
+
+	TEST_METHOD(FailedSaveLeavesNoStamp)
+	{
+		const FAgentMaterialInstanceState State = MakeState({ ScalarWrite(ScalarA, ScalarAValue) });
+		{
+			const FAgentReadOnlyPackageFile ReadOnly(*TestRunner, *Instance->GetPackage());
+			const FAgentMaterialInstanceStateResult Failed = FAgentMaterialInstanceStateApplier::Apply(State, true);
+			ASSERT_THAT(IsTrue(Failed.bWritten));
+			ASSERT_THAT(IsFalse(Failed.bSaved));
+			ASSERT_THAT(IsTrue(HasDiagnostic(Failed, EAgentMaterialInstanceStateDiagnosticKind::SaveFailed)));
+		}
+
+		const FAgentMaterialInstanceStateResult Result = FAgentMaterialInstanceStateApplier::Apply(State, true);
+
+		ASSERT_THAT(IsFalse(Result.bUnchanged));
+		ASSERT_THAT(IsTrue(Result.bWritten));
+		ASSERT_THAT(IsTrue(Result.bSaved));
 	}
 };
 
