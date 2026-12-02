@@ -369,11 +369,9 @@ FAgentMaterialInstanceStateResult FAgentMaterialInstanceStateApplier::Apply(cons
 		}
 	}
 
-	AgentInputStamp::Write(*Instance, Stamp);
-	Result.bSaved = AgentEditorAssetUtils::SaveAssetPackage(*Instance);
+	Result.bSaved = AgentInputStamp::SaveAndStamp(*Instance, *Instance, Stamp, Result.Diagnostics.IsEmpty());
 	if (!Result.bSaved)
 	{
-		AgentInputStamp::Clear(*Instance);
 		AddDiagnostic(Result, EAgentMaterialInstanceStateDiagnosticKind::SaveFailed, FString::Printf(SaveFailedFormat, *Instance->GetPackage()->GetName()));
 	}
 	return Finish(Result);

@@ -240,7 +240,7 @@ static void ParseWrite(const FJsonValue& WriteValue, const FString& Where, FAgen
 	OutState.Writes.Add(MoveTemp(Write));
 }
 
-static const TCHAR* KindName(EAgentMaterialInstanceWriteKind Kind)
+static const TCHAR* GetKindName(EAgentMaterialInstanceWriteKind Kind)
 {
 	for (const FKindName& Entry : KindNames)
 	{
@@ -278,7 +278,7 @@ static TSharedRef<FJsonValue> WriteToJson(const FAgentMaterialInstanceWrite& Wri
 {
 	const TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
 	Object->SetStringField(NameKey, Write.Name.ToString());
-	Object->SetStringField(KindKey, KindName(Write.Kind));
+	Object->SetStringField(KindKey, GetKindName(Write.Kind));
 	Object->SetField(ValueKey, ValueToJson(Write));
 	if (Write.bHasSamplers)
 	{

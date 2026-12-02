@@ -2,6 +2,7 @@
 
 #include "AgentInputStamp.h"
 
+#include "AgentEditorAssetUtils.h"
 #include "Containers/StringConv.h"
 #include "Misc/SecureHash.h"
 #include "UObject/MetaData.h"
@@ -42,4 +43,22 @@ void AgentInputStamp::Write(UObject& Target, const FString& Stamp)
 void AgentInputStamp::Clear(UObject& Target)
 {
 	AgentInputStampLocal::MetaDataOf(Target).RemoveValue(&Target, AgentInputStampLocal::MetaDataKey);
+}
+
+bool AgentInputStamp::SaveAndStamp(UObject& SaveTarget, UObject& StampTarget, const FString& Stamp, bool bStamp)
+{
+	if (bStamp)
+	{
+		Write(StampTarget, Stamp);
+	}
+	else
+	{
+		Clear(StampTarget);
+	}
+	const bool bSaved = AgentEditorAssetUtils::SaveAssetPackage(SaveTarget);
+	if (!bSaved)
+	{
+		Clear(StampTarget);
+	}
+	return bSaved;
 }

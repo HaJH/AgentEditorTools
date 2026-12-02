@@ -498,18 +498,9 @@ FAgentWidgetAnimationStateResult FAgentWidgetAnimationStateApplier::Apply(const 
 
 	Compile(*Blueprint, Result);
 
-	if (Result.Diagnostics.IsEmpty())
-	{
-		AgentInputStamp::Write(*Animation, Stamp);
-	}
-	else
-	{
-		AgentInputStamp::Clear(*Animation);
-	}
-	Result.bSaved = AgentEditorAssetUtils::SaveAssetPackage(*Blueprint);
+	Result.bSaved = AgentInputStamp::SaveAndStamp(*Blueprint, *Animation, Stamp, Result.Diagnostics.IsEmpty());
 	if (!Result.bSaved)
 	{
-		AgentInputStamp::Clear(*Animation);
 		AddDiagnostic(Result, EAgentWidgetAnimationStateDiagnosticKind::SaveFailed, FString::Printf(SaveFailedFormat, *Blueprint->GetPackage()->GetName()));
 	}
 	return Finish(Result);

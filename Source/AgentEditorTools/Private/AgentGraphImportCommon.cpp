@@ -209,23 +209,14 @@ bool AgentGraphImportCommon::SkipIfUnchanged(const UObject& StampTarget, const F
 
 void AgentGraphImportCommon::SaveAndStampIfRequested(UObject& Asset, UObject& StampTarget, const FString& Stamp, bool bReplace, bool bSave, FAgentGraphImportResult& Result)
 {
-	const bool bStamp = bReplace && bSave && Result.Diagnostics.IsEmpty();
-	if (bStamp)
-	{
-		AgentInputStamp::Write(StampTarget, Stamp);
-	}
-	else
-	{
-		AgentInputStamp::Clear(StampTarget);
-	}
 	if (!bSave)
 	{
+		AgentInputStamp::Clear(StampTarget);
 		return;
 	}
-	Result.bSaved = AgentEditorAssetUtils::SaveAssetPackage(Asset);
+	Result.bSaved = AgentInputStamp::SaveAndStamp(Asset, StampTarget, Stamp, bReplace && Result.Diagnostics.IsEmpty());
 	if (!Result.bSaved)
 	{
-		AgentInputStamp::Clear(StampTarget);
 		AddDiagnostic(Result, EAgentGraphImportDiagnosticKind::SaveFailed, FString::Printf(AgentGraphImportCommonLocal::SaveFailedFormat, *Asset.GetPackage()->GetName()));
 	}
 }

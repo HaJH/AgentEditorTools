@@ -17,4 +17,6 @@ void Write(UObject& Target, const FString& Stamp);
 
 void Clear(UObject& Target);
 
+bool SaveAndStamp(UObject& SaveTarget, UObject& StampTarget, const FString& Stamp, bool bStamp);
+
 }
