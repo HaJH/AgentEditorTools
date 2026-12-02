@@ -228,14 +228,14 @@ static void AddClipboardScriptVariables(UNiagaraGraph& Graph, const UNiagaraClip
 
 static void FixUpPastedParameterInputs(const UNiagaraGraph& Graph, const TSet<UEdGraphNode*>& PastedNodes)
 {
-	TMap<FNiagaraVariableBase, const UNiagaraNodeInput*> ExistingInputs;
+	TSet<FNiagaraVariableBase> ExistingInputs;
 	int32 HighestSortOrder = INDEX_NONE;
 	for (UEdGraphNode* Node : Graph.Nodes)
 	{
 		if (!PastedNodes.Contains(Node) && IsParameterInput(Node))
 		{
 			const UNiagaraNodeInput* InputNode = CastChecked<UNiagaraNodeInput>(Node);
-			ExistingInputs.Add(InputNode->Input, InputNode);
+			ExistingInputs.Add(InputNode->Input);
 			HighestSortOrder = FMath::Max(HighestSortOrder, InputNode->CallSortPriority);
 		}
 	}
@@ -248,18 +248,8 @@ static void FixUpPastedParameterInputs(const UNiagaraGraph& Graph, const TSet<UE
 			continue;
 		}
 		UNiagaraNodeInput* PastedInput = CastChecked<UNiagaraNodeInput>(Node);
-		if (const UNiagaraNodeInput* const* MatchingInput = ExistingInputs.Find(PastedInput->Input))
+		if (ExistingInputs.Contains(PastedInput->Input))
 		{
-			PastedInput->CallSortPriority = (*MatchingInput)->CallSortPriority;
-			PastedInput->ExposureOptions = (*MatchingInput)->ExposureOptions;
-			if ((*MatchingInput)->Input.IsDataAllocated())
-			{
-				PastedInput->Input.SetData((*MatchingInput)->Input.GetData());
-			}
-			else
-			{
-				PastedInput->Input.ClearData();
-			}
 			continue;
 		}
 		const int32* SortOrder = NewSortOrders.Find(PastedInput->Input);

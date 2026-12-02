@@ -37,6 +37,7 @@ static constexpr TCHAR FunctionCallInputPin[] = TEXT("A6000000000000000000000000
 static constexpr TCHAR FunctionCallOutputPin[] = TEXT("A6000000000000000000000000000002");
 static constexpr TCHAR FunctionDisplayName[] = TEXT("AgentFunction");
 static constexpr TCHAR PropagatedSwitchName[] = TEXT("AgentSwitch");
+static constexpr TCHAR NewParameterInputName[] = TEXT("AgentNewInput");
 static constexpr TCHAR ParameterInputNodeName[] = TEXT("NiagaraNodeInput_0");
 static constexpr TCHAR ParameterInputNodeGuid[] = TEXT("B6000000000000000000000000000002");
 static constexpr TCHAR ParameterInputOutputPin[] = TEXT("A6000000000000000000000000000003");
@@ -284,19 +285,42 @@ TEST_CLASS(AgentNiagaraGraphImporter, "AgentEditorTools.Unit.GraphImport")
 		ASSERT_THAT(IsTrue(HoldsExactly(*Function, PreviousNodes)));
 	}
 
-	TEST_METHOD(ParameterInputWithSameNameAndTypeTakesExistingSortOrder)
+	TEST_METHOD(ParameterInputWithSameNameAndTypeKeepsItsSortOrder)
 	{
 		using namespace AgentNiagaraGraphImportFixture;
 		const UNiagaraNodeInput* ExistingInput = FindParameterInput(*Function);
 		ASSERT_THAT(IsNotNull(ExistingInput));
-		const int32 ExistingSortPriority = ExistingInput->CallSortPriority;
+		const int32 TextSortPriority = ExistingInput->CallSortPriority + SortPriorityOffset;
 
-		const FAgentGraphImportResult Result = FAgentGraphImporter::Import(Function.Get(), ParameterInputText(ExistingInput->Input, ExistingSortPriority + SortPriorityOffset), false, false);
+		const FAgentGraphImportResult Result = FAgentGraphImporter::Import(Function.Get(), ParameterInputText(ExistingInput->Input, TextSortPriority), false, false);
 
 		ASSERT_THAT(IsTrue(Result.bSucceeded));
 		const UNiagaraNodeInput* CreatedInput = FindCreatedInput(*Function, Result);
 		ASSERT_THAT(IsNotNull(CreatedInput));
-		ASSERT_THAT(AreEqual(ExistingSortPriority, CreatedInput->CallSortPriority));
+		ASSERT_THAT(AreEqual(TextSortPriority, CreatedInput->CallSortPriority));
+	}
+
+	TEST_METHOD(ParameterInputWithNewNameTakesNextSortOrder)
+	{
+		using namespace AgentNiagaraGraphImportFixture;
+		int32 HighestExistingSortPriority = INDEX_NONE;
+		TArray<UNiagaraNodeInput*> ExistingInputs;
+		GetGraph(*Function)->GetNodesOfClass(ExistingInputs);
+		for (const UNiagaraNodeInput* ExistingInput : ExistingInputs)
+		{
+			if (ExistingInput->Usage == ENiagaraInputNodeUsage::Parameter)
+			{
+				HighestExistingSortPriority = FMath::Max(HighestExistingSortPriority, ExistingInput->CallSortPriority);
+			}
+		}
+		const FNiagaraVariable NewInput(FNiagaraTypeDefinition::GetFloatDef(), NewParameterInputName);
+
+		const FAgentGraphImportResult Result = FAgentGraphImporter::Import(Function.Get(), ParameterInputText(NewInput, HighestExistingSortPriority + SortPriorityOffset), false, false);
+
+		ASSERT_THAT(IsTrue(Result.bSucceeded));
+		const UNiagaraNodeInput* CreatedInput = FindCreatedInput(*Function, Result);
+		ASSERT_THAT(IsNotNull(CreatedInput));
+		ASSERT_THAT(AreEqual(HighestExistingSortPriority + 1, CreatedInput->CallSortPriority));
 	}
 
 	TEST_METHOD(FunctionCallWithPropagatedStaticSwitchIsRejected)
