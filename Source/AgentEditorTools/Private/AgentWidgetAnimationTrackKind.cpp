@@ -4,18 +4,25 @@
 
 #include "Animation/WidgetAnimation.h"
 #include "Animation/WidgetAnimationBinding.h"
+#include "Channels/MovieSceneChannelProxy.h"
 #include "Channels/MovieSceneFloatChannel.h"
 #include "Components/Widget.h"
 #include "Curves/RichCurve.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "Evaluation/Blending/MovieSceneBlendType.h"
+#include "Evaluation/MovieSceneCompletionMode.h"
+#include "Generators/MovieSceneEasingFunction.h"
 #include "Misc/FrameTime.h"
 #include "MovieScene.h"
 #include "MovieSceneBinding.h"
 #include "MovieSceneSection.h"
+#include "MovieSceneTimeHelpers.h"
 #include "MovieSceneTrack.h"
 #include "Tracks/MovieScenePropertyTrack.h"
 #include "UObject/Class.h"
+#include "UObject/Package.h"
+#include "UObject/ScriptInterface.h"
 #include "UObject/UnrealType.h"
 #include "WidgetBlueprint.h"
 
@@ -95,6 +102,18 @@ static constexpr TCHAR NotInMovieSceneFormat[] = TEXT("Track %s is not inside a 
 static constexpr TCHAR NotSingleSectionFormat[] = TEXT("Track %s must have exactly one section to be read");
 static constexpr TCHAR NoMovieSceneFormat[] = TEXT("Animation %s has no movie scene");
 static constexpr TCHAR AddTrackFailedFormat[] = TEXT("Adding a %s to %s failed");
+static constexpr TCHAR PreExtrapolationFormat[] = TEXT("pre-infinity extrapolation is %s, not %s");
+static constexpr TCHAR PostExtrapolationFormat[] = TEXT("post-infinity extrapolation is %s, not %s");
+static constexpr TCHAR TangentWeightFormat[] = TEXT("the key at tick %d has weighted tangents");
+static constexpr TCHAR BlendTypeFormat[] = TEXT("blend type is %s, not %s");
+static constexpr TCHAR EaseInFormat[] = TEXT("ease in is %d ticks with %s, not %d ticks with %s");
+static constexpr TCHAR EaseOutFormat[] = TEXT("ease out is %d ticks with %s, not %d ticks with %s");
+static constexpr TCHAR CompletionModeFormat[] = TEXT("completion mode is %s, not %s");
+static constexpr TCHAR TrackValueFormat[] = TEXT("%s / %s (%s): %s");
+static constexpr TCHAR PlaybackStartFormat[] = TEXT("%s: the playback range starts at %g s, not 0");
+static constexpr TCHAR DynamicBindingFormat[] = TEXT("%s: the binding of %s calls the dynamic binding function %s");
+static constexpr TCHAR UnsetBlendTypeName[] = TEXT("unset");
+static constexpr TCHAR NoEasingFunctionName[] = TEXT("no easing function");
 static constexpr TCHAR CreateSectionFailedFormat[] = TEXT("Track %s created no section");
 static constexpr double SampleTimes[] = { 0.0, 0.1, 0.2, 0.3 };
 static constexpr double SampleTangent = 0.5;
@@ -258,6 +277,68 @@ static void ParseKey(const FJsonValue& KeyValue, const FString& Where, TArray<FA
 static FString TrackLabel(const UMovieSceneTrack& Track)
 {
 	return Track.GetTrackName().ToString();
+}
+
+template <typename EnumType>
+static FString EnumName(EnumType Value)
+{
+	return StaticEnum<EnumType>()->GetNameStringByValue(static_cast<int64>(Value));
+}
+
+static FString BlendTypeName(const FOptionalMovieSceneBlendType& BlendType)
+{
+	return BlendType.IsValid() ? EnumName(BlendType.Get()) : FString(UnsetBlendTypeName);
+}
+
+static bool SameBlendType(const FOptionalMovieSceneBlendType& A, const FOptionalMovieSceneBlendType& B)
+{
+	return A.IsValid() == B.IsValid() && (!A.IsValid() || A.Get() == B.Get());
+}
+
+static const UClass* EasingClass(const TScriptInterface<IMovieSceneEasingFunction>& Easing)
+{
+	const UObject* Function = Easing.GetObject();
+	return Function ? Function->GetClass() : nullptr;
+}
+
+static FString EasingName(const UClass* EasingFunctionClass)
+{
+	return EasingFunctionClass ? EasingFunctionClass->GetName() : FString(NoEasingFunctionName);
+}
+
+static void CompareEasing(int32 Duration, const UClass* FunctionClass, int32 ReferenceDuration, const UClass* ReferenceClass, const TCHAR* Format, TArray<FString>& OutDifferences)
+{
+	const bool bClassMatters = Duration > 0 || ReferenceDuration > 0;
+	if (Duration != ReferenceDuration || (bClassMatters && FunctionClass != ReferenceClass))
+	{
+		OutDifferences.Add(FString::Printf(Format, Duration, *EasingName(FunctionClass), ReferenceDuration, *EasingName(ReferenceClass)));
+	}
+}
+
+static TArray<FString> FindUnsupportedSectionValues(const UMovieSceneTrack& Track, const UMovieSceneSection& Section)
+{
+	UMovieSceneTrack* ReferenceTrack = NewObject<UMovieSceneTrack>(GetTransientPackage(), Track.GetClass(), NAME_None, RF_Transient);
+	const UMovieSceneSection* Reference = ReferenceTrack->CreateNewSection();
+	checkf(Reference, CreateSectionFailedFormat, *ReferenceTrack->GetPathName());
+
+	TArray<FString> Differences;
+	if (!SameBlendType(Section.GetBlendType(), Reference->GetBlendType()))
+	{
+		Differences.Add(FString::Printf(BlendTypeFormat, *BlendTypeName(Section.GetBlendType()), *BlendTypeName(Reference->GetBlendType())));
+	}
+	CompareEasing(Section.Easing.GetEaseInDuration(), EasingClass(Section.Easing.EaseIn), Reference->Easing.GetEaseInDuration(), EasingClass(Reference->Easing.EaseIn), EaseInFormat, Differences);
+	CompareEasing(Section.Easing.GetEaseOutDuration(), EasingClass(Section.Easing.EaseOut), Reference->Easing.GetEaseOutDuration(), EasingClass(Reference->Easing.EaseOut), EaseOutFormat, Differences);
+	if (Section.GetCompletionMode() != Reference->GetCompletionMode())
+	{
+		Differences.Add(FString::Printf(CompletionModeFormat, *EnumName(Section.GetCompletionMode()), *EnumName(Reference->GetCompletionMode())));
+	}
+
+	for (const FMovieSceneFloatChannel* Channel : Section.GetChannelProxy().GetChannels<FMovieSceneFloatChannel>())
+	{
+		Differences.Append(AgentWidgetAnimationTrackKindUtils::FindUnsupportedChannelValues(*Channel));
+	}
+	ReferenceTrack->MarkAsGarbage();
+	return Differences;
 }
 
 }
@@ -742,4 +823,74 @@ TArray<FAgentWidgetAnimationTrackEntry> AgentWidgetAnimationTrackKindUtils::Coll
 		}
 	}
 	return Entries;
+}
+
+TArray<FString> AgentWidgetAnimationTrackKindUtils::FindUnsupportedChannelValues(const FMovieSceneFloatChannel& Channel)
+{
+	using namespace AgentWidgetAnimationTrackKindLocal;
+
+	static const FMovieSceneFloatChannel Reference;
+	TArray<FString> Differences;
+	if (Channel.PreInfinityExtrap.GetValue() != Reference.PreInfinityExtrap.GetValue())
+	{
+		Differences.Add(FString::Printf(PreExtrapolationFormat, *EnumName(Channel.PreInfinityExtrap.GetValue()), *EnumName(Reference.PreInfinityExtrap.GetValue())));
+	}
+	if (Channel.PostInfinityExtrap.GetValue() != Reference.PostInfinityExtrap.GetValue())
+	{
+		Differences.Add(FString::Printf(PostExtrapolationFormat, *EnumName(Channel.PostInfinityExtrap.GetValue()), *EnumName(Reference.PostInfinityExtrap.GetValue())));
+	}
+
+	const TArrayView<const FFrameNumber> Times = Channel.GetTimes();
+	const TArrayView<const FMovieSceneFloatValue> Values = Channel.GetValues();
+	const FMovieSceneTangentData UnweightedTangent;
+	for (int32 Index = 0; Index < Values.Num(); ++Index)
+	{
+		const FMovieSceneTangentData& Tangent = Values[Index].Tangent;
+		if (Tangent.TangentWeightMode.GetValue() != UnweightedTangent.TangentWeightMode.GetValue()
+			|| Tangent.ArriveTangentWeight != UnweightedTangent.ArriveTangentWeight
+			|| Tangent.LeaveTangentWeight != UnweightedTangent.LeaveTangentWeight)
+		{
+			Differences.Add(FString::Printf(TangentWeightFormat, Times[Index].Value));
+			break;
+		}
+	}
+	return Differences;
+}
+
+TArray<FString> AgentWidgetAnimationTrackKindUtils::CollectUnsupportedValues(const UWidgetBlueprint& Blueprint, const UWidgetAnimation& Animation, TConstArrayView<FAgentWidgetAnimationTrackEntry> Tracks)
+{
+	using namespace AgentWidgetAnimationTrackKindLocal;
+
+	const UMovieScene* MovieScene = Animation.MovieScene;
+	checkf(MovieScene, NoMovieSceneFormat, *Animation.GetPathName());
+	const FString AnimationName = Animation.GetName();
+
+	TArray<FString> Problems;
+	const FFrameNumber PlaybackStart = UE::MovieScene::DiscreteInclusiveLower(MovieScene->GetPlaybackRange());
+	if (PlaybackStart != FFrameNumber(0))
+	{
+		Problems.Add(FString::Printf(PlaybackStartFormat, *AnimationName, TickToSeconds(PlaybackStart, MovieScene->GetTickResolution())));
+	}
+
+	for (const FWidgetAnimationBinding& WidgetBinding : Animation.AnimationBindings)
+	{
+		if (const UFunction* Function = WidgetBinding.DynamicBinding.Function)
+		{
+			const FName Widget = WidgetBinding.bIsRootWidget ? RootWidgetName(Blueprint) : WidgetBinding.WidgetName;
+			Problems.Add(FString::Printf(DynamicBindingFormat, *AnimationName, *Widget.ToString(), *Function->GetName()));
+		}
+	}
+
+	for (const FAgentWidgetAnimationTrackEntry& Entry : Tracks)
+	{
+		if (!Entry.Unsupported.IsEmpty())
+		{
+			continue;
+		}
+		for (const FString& Difference : FindUnsupportedSectionValues(*Entry.Track, SingleSection(*Entry.Track)))
+		{
+			Problems.Add(FString::Printf(TrackValueFormat, *Entry.Widget.ToString(), *TrackLabel(*Entry.Track), *Entry.Track->GetClass()->GetName(), *Difference));
+		}
+	}
+	return Problems;
 }

@@ -256,12 +256,17 @@ static TArray<FPlannedTrack> CheckTracks(const UWidgetBlueprint& Blueprint, cons
 
 static void CheckExistingTracks(const UWidgetBlueprint& Blueprint, const UWidgetAnimation& Animation, FAgentWidgetAnimationStateResult& Result)
 {
-	for (const FAgentWidgetAnimationTrackEntry& Entry : AgentWidgetAnimationTrackKindUtils::CollectAnimationTracks(Blueprint, Animation))
+	const TArray<FAgentWidgetAnimationTrackEntry> Entries = AgentWidgetAnimationTrackKindUtils::CollectAnimationTracks(Blueprint, Animation);
+	for (const FAgentWidgetAnimationTrackEntry& Entry : Entries)
 	{
 		if (!Entry.Unsupported.IsEmpty())
 		{
 			AddDiagnostic(Result, EAgentWidgetAnimationStateDiagnosticKind::UnsupportedTrack, Entry.Unsupported);
 		}
+	}
+	for (const FString& Problem : AgentWidgetAnimationTrackKindUtils::CollectUnsupportedValues(Blueprint, Animation, Entries))
+	{
+		AddDiagnostic(Result, EAgentWidgetAnimationStateDiagnosticKind::UnsupportedValue, Problem);
 	}
 }
 

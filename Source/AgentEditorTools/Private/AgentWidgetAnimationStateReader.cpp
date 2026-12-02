@@ -24,7 +24,7 @@ static constexpr TCHAR FileWriteFailedFormat[] = TEXT("Writing the state file '%
 
 static bool IsWarning(EAgentWidgetAnimationStateDiagnosticKind Kind)
 {
-	return Kind == EAgentWidgetAnimationStateDiagnosticKind::UnsupportedTrack;
+	return Kind == EAgentWidgetAnimationStateDiagnosticKind::UnsupportedTrack || Kind == EAgentWidgetAnimationStateDiagnosticKind::UnsupportedValue;
 }
 
 static FAgentWidgetAnimationReadResult Finish(FAgentWidgetAnimationReadResult& Result)
@@ -106,7 +106,12 @@ void FAgentWidgetAnimationStateReader::Read(const UWidgetBlueprint& Blueprint, c
 	OutState.Length = TickToSeconds(LastTick, TickResolution);
 	OutState.Tracks.Reset();
 
-	for (const FAgentWidgetAnimationTrackEntry& Entry : CollectAnimationTracks(Blueprint, Animation))
+	const TArray<FAgentWidgetAnimationTrackEntry> Entries = CollectAnimationTracks(Blueprint, Animation);
+	for (const FString& Problem : CollectUnsupportedValues(Blueprint, Animation, Entries))
+	{
+		AddDiagnostic(OutDiagnostics, EAgentWidgetAnimationStateDiagnosticKind::UnsupportedValue, Problem);
+	}
+	for (const FAgentWidgetAnimationTrackEntry& Entry : Entries)
 	{
 		if (!Entry.Unsupported.IsEmpty())
 		{

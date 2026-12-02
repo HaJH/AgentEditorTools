@@ -130,4 +130,8 @@ FName RootWidgetName(const UWidgetBlueprint& Blueprint);
 
 TArray<FAgentWidgetAnimationTrackEntry> CollectAnimationTracks(const UWidgetBlueprint& Blueprint, const UWidgetAnimation& Animation);
 
+TArray<FString> FindUnsupportedChannelValues(const FMovieSceneFloatChannel& Channel);
+
+TArray<FString> CollectUnsupportedValues(const UWidgetBlueprint& Blueprint, const UWidgetAnimation& Animation, TConstArrayView<FAgentWidgetAnimationTrackEntry> Tracks);
+
 }

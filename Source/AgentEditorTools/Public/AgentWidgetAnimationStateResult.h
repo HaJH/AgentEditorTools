@@ -24,6 +24,7 @@ enum class EAgentWidgetAnimationStateDiagnosticKind : uint8
 	KeyOutOfRange,
 	DuplicateTrack,
 	UnsupportedTrack,
+	UnsupportedValue,
 	SaveFailed,
 	CompileError,
 	MissingBoundAnimation,
